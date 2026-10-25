@@ -6,6 +6,7 @@ package me.ganorton.youpipe
 import io.vertx.core.Future
 import io.vertx.core.VerticleBase
 import io.vertx.core.http.HttpClient
+import io.vertx.core.http.HttpClientOptions
 import io.vertx.core.http.HttpServer
 import io.vertx.core.http.HttpMethod
 import io.vertx.ext.web.Router
@@ -16,7 +17,7 @@ import io.vertx.ext.web.sstore.SessionStore
 import org.schabi.newpipe.extractor.NewPipe
 import me.ganorton.youpipe.pages.ChannelPage
 import me.ganorton.youpipe.pages.ErrorPage
-//import me.ganorton.youpipe.pages.PlaylistPage
+import me.ganorton.youpipe.pages.PlaylistPage
 import me.ganorton.youpipe.pages.SearchPage
 import me.ganorton.youpipe.pages.SettingsPage
 import me.ganorton.youpipe.pages.StreamPage
@@ -36,7 +37,7 @@ class MainVerticle : VerticleBase() {
 		val subscriptionFile = "subscriptions.json"
 
 		val server: HttpServer = vertx.createHttpServer()
-		val client: HttpClient = vertx.createHttpClient()
+		val client: HttpClient = vertx.createHttpClient(HttpClientOptions().setMaxHeaderSize(HttpClientOptions.DEFAULT_MAX_HEADER_SIZE * 3))
 		val router: Router = Router.router(vertx)
 
 		val sessionStore = SessionStore.create(vertx)
@@ -73,6 +74,10 @@ class MainVerticle : VerticleBase() {
 			ctx.data<TemplateUtility>().put("templateUtility", TemplateUtility)
 			ctx.data<LinkUtility>().put("linkUtility", LinkUtility)
 
+			if (ctx.data<String>()["baseUrl"] == null) {
+				ctx.data<String>().put("baseUrl", LinkUtility.baseUrl(ctx.request()))
+			}
+
 			/* repopulate search bar if refreshed */
 			val query = ctx.queryParams()["query"] ?: ""
 			ctx.data<String>().put("query", query)
@@ -81,6 +86,7 @@ class MainVerticle : VerticleBase() {
 
 		/* handlers */
 		val channelPage = ChannelPage("/channel").attachTo(router)
+		val playlistPage = PlaylistPage("/playlist").attachTo(router)
 		val searchPage = SearchPage("/search").attachTo(router)
 		val settingsPage = SettingsPage("/settings").attachTo(router)
 		val streamPage = StreamPage("/watch").attachTo(router)
@@ -95,7 +101,7 @@ class MainVerticle : VerticleBase() {
 				/* set browser url to current request url unless handler set otherwise */
 				val opts = ctx.data<RouteChangeOptions>()["urlUpdateOptions"]
 				if (opts?.updateMethod != null) {
-					val route = opts.route ?: ctx.request().uri()
+					val route = opts.route ?: LinkUtility.buildUrl(ctx.data<String>()["baseUrl"] ?: "", ctx.request().uri())
 					ctx.response().putHeader(opts.updateMethod, route)
 				} else {
 					ctx.response().putHeader("HX-Push-Url", "false")

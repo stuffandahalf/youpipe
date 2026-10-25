@@ -22,7 +22,7 @@ repositories {
 val serializationVersion = "1.10.0"
 val vertxVersion = "5.0.8"
 val junitJupiterVersion = "5.9.1"
-val newpipeVersion = "v0.26.3"
+val newpipeVersion = "v0.26.5"
 
 val mainVerticleName = "me.ganorton.youpipe.MainVerticle"
 val launcherClassName = "io.vertx.launcher.application.VertxApplication"
@@ -69,8 +69,19 @@ tasks.withType<ShadowJar> {
   }
 }
 
+val testWorkDir = layout.buildDirectory.dir("test-workdir")
+
+/* copy static assets into the isolated test working directory */
+val prepareTestWorkDir by tasks.registering(Copy::class) {
+  from("templates")
+  into(testWorkDir.map { it.dir("templates") })
+}
+
 tasks.withType<Test> {
   useJUnitPlatform()
+  /* run tests in an isolated dir so singletons with relative config paths (e.g. DataManager) don't touch ./config */
+  workingDir = testWorkDir.get().asFile
+  dependsOn(prepareTestWorkDir)
   testLogging {
     events = setOf(PASSED, SKIPPED, FAILED)
   }
