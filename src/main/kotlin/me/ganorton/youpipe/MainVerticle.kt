@@ -88,7 +88,7 @@ class MainVerticle : VerticleBase() {
 		val playlistPage = PlaylistPage("/playlist").attachTo(router)
 		val searchPage = SearchPage("/search").attachTo(router)
 		val settingsPage = SettingsPage("/settings").attachTo(router)
-		val streamPage = StreamPage("/watch").attachTo(router)
+		val streamPage = StreamPage("/watch", vertx).attachTo(router)
 		val subscriptionsPage = SubscriptionsPage("/subscriptions", subscriptionFile).attachTo(router)
 		val errorPage = ErrorPage("/error").attachTo(router)
 

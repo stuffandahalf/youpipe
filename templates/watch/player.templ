@@ -7,18 +7,25 @@
     controls="controls"
     style="width: 100%"
     playsinline="playsinline"
+    preload="none"
     poster="@{thumbnailUrl}"
+    @if{!selectedStream.direct}
+      data-stream-url="@{basePath}/stream?v=@{selectedStream.videoItag}&a=@{selectedStream.audioItag}"
+      data-duration="@{duration}"
+      data-codecs="@{mseCodecs}"
+    @end{}
   >
     <source
       @if{selectedStream.direct}
       src="@{selectedStream.getUrl()}"
       @else{}
-      src="@{basePath}/stream?q=@{selectedStream.getQuality()}"
+      src="@{basePath}/stream?v=@{selectedStream.videoItag}&a=@{selectedStream.audioItag}"
       @end{}
       type="@{selectedStream.getMimeType()}"
     />
   </video>
-  <form action="@{basePath}/player" method="POST" target="_SELF">
+  <script src="/player.js"></script>
+  <form action="@{basePath}" method="GET">
     <label>
       <div>Resolution</div>
       <select name="stream">
