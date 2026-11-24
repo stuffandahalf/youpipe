@@ -126,6 +126,26 @@
             " bend=" + (sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1).toFixed(1) : "none")));
         }
       } catch (e) {
+        /* Chromium's SourceBuffer quota counts every appended byte and never
+           frees played-out data on its own: a long video eventually fills it,
+           every append throws, the queue silently drops segments, and playback
+           freezes when the playhead catches up to the buffer end. Free the
+           played range and retry the segment instead of discarding it */
+        if (e.name === "QuotaExceededError") {
+          q.unshift(segment);
+          queuedBytes += segment.length;
+          held = true;
+          const cutoff = video.currentTime - 5;
+          if (sb.buffered.length && sb.buffered.start(0) < cutoff) {
+            try {
+              sb.remove(0, cutoff);
+              sb.addEventListener("updateend", () => { held = false; flush(); }, { once: true });
+              return;
+            } catch (_e) { /* remove raced an update; retry shortly */ }
+          }
+          setTimeout(() => { held = false; flush(); }, 1000);
+          return;
+        }
         const bend = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1).toFixed(1) : "none";
         console.error("[" + name + "] MSE append failed (" + segment.length + " bytes): " + e.message +
           " bend=" + bend + " t=" + video.currentTime.toFixed(1));
@@ -157,6 +177,20 @@
     try {
       append.call(sourceBuffer, segment);
     } catch (e) {
+      if (e.name === "QuotaExceededError") {
+        queue.unshift(segment);
+        queueHeld = true;
+        const cutoff = video.currentTime - 5;
+        if (sourceBuffer.buffered.length && sourceBuffer.buffered.start(0) < cutoff) {
+          try {
+            sourceBuffer.remove(0, cutoff);
+            sourceBuffer.addEventListener("updateend", () => { queueHeld = false; flushQueue(); }, { once: true });
+            return;
+          } catch (_e) { /* remove raced an update; retry shortly */ }
+        }
+        setTimeout(() => { queueHeld = false; flushQueue(); }, 1000);
+        return;
+      }
       console.error("MSE append failed (" + segment.length + " bytes): " + e.message);
     }
     sourceBuffer.addEventListener("updateend", flushQueue, { once: true });
@@ -677,6 +711,22 @@
       return;
     }
     if (duration > 0) mediaSource.duration = duration;
+    /* Chromium's SourceBuffer quota counts every appended byte and never frees
+       played-out data, so a long video eventually fills the buffer and every
+       append fails. Prune behind the playhead like YouTube's player does: the
+       quota stays bounded no matter how long the video runs */
+    setInterval(() => {
+      if (fellBack) return;
+      const cutoff = video.currentTime - 8;
+      [sourceBuffer, audioBuffer].forEach((sb) => {
+        if (!sb || sb.updating || !sb.buffered.length) return;
+        if (sb.buffered.start(0) < cutoff) {
+          try {
+            sb.remove(0, cutoff);
+          } catch (e) { /* invalid range or racing update: skip this tick */ }
+        }
+      });
+    }, 3000);
     startStream(0);
   });
 
