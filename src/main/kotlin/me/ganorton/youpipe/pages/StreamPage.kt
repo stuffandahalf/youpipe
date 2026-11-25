@@ -5,7 +5,14 @@ package me.ganorton.youpipe.pages
 
 import io.vertx.core.Vertx
 import io.vertx.ext.web.RoutingContext
+import io.vertx.core.buffer.Buffer
 import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+import java.util.Arrays
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -17,20 +24,18 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLi
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import org.schabi.newpipe.extractor.stream.Stream
 import me.ganorton.youpipe.BasePage
-import me.ganorton.youpipe.utilities.StreamMuxer
 
 public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:id", basePath) {
-	private val muxer = StreamMuxer(vertx)
-
 	/* the extractor holds signed googlevideo URLs valid for hours; reusing it means a
 	   seek restart does not pay for another YouTube page fetch. TTL keeps signatures fresh */
 	private data class CachedExtractor(val extractor: StreamExtractor, val fetchedAt: Long)
 	private val extractorCache = ConcurrentHashMap<String, CachedExtractor>()
 	private val extractorTtlMs = 10L * 60 * 1000
 
-	/* served at /watch/:id/stream so the muxed file is not caught by the tab routes */
+	/* support endpoints are registered before the tabs so /watch/:id/track is not
+	   swallowed by the /watch/:id/:tab route */
 	public override val supportHandlers = mapOf(
-		"stream" to this::handleStream,
+		"track" to this::handleTrack,
 		"streams.json" to this::handleStreamsJson)
 	public override val defaultTab = "related"
 	public override val tabs = arrayOf(
@@ -68,9 +73,10 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 			extractor!!.getVideoStreams()
 				.map { StreamOption(it.getResolution(), true, it.getFormat()?.getMimeType() ?: "video/mp4", it.getContent(), it.getItag(), 0, it.getCodec()) },
 			extractor!!.getVideoOnlyStreams()
-                /* vp9 and avc1 both remux without transcoding; VP9 goes into WebM because
-                   Firefox-side browsers cannot decode VP9 inside an MP4 container */
-				.map { StreamOption(it.getResolution(), false, if (isWebmCodec(it.getCodec())) "video/webm" else "video/mp4", it.getContent(), it.getItag(), pickAudio(extractor, it.getCodec())?.getItag() ?: 0, it.getCodec()) }).flatMap { it }
+                /* the player feeds raw WebM tracks into two SourceBuffers; MP4-only
+                   streams would need remuxing before MSE append, so they are not offered */
+                .filter { isWebmCodec(it.getCodec()) }
+				.map { StreamOption(it.getResolution(), false, "video/webm", it.getContent(), it.getItag(), pickAudio(extractor, it.getCodec())?.getItag() ?: 0, it.getCodec()) }).flatMap { it }
 		ctx.data<List<StreamOption>>().put("streamList", streamList)
 
 		var selectedStream = streamList[0]
@@ -97,8 +103,8 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 		}
 		ctx.data<StreamOption>().put("selectedStream", selectedStream)
 		ctx.data<Long>().put("duration", extractor.getLength())
-		val videoCodec = selectedStream.codec ?: "avc1.42E01E"
-		ctx.data<String>().put("mseCodecs", if (isWebmCodec(videoCodec)) "$videoCodec,opus" else "$videoCodec,mp4a.40.2")
+		/* the best combined stream: what browsers without MSE (and non-JS clients) play */
+		ctx.data<String>().put("fallbackUrl", streamList.filter { it.direct }.maxByOrNull { it.quality }?.url ?: "")
 		ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
 
 		if (ctx.data<Boolean>()["primaryEndpoint"] != true) {
@@ -125,87 +131,82 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 				.maxByOrNull { it.getBitrate() ?: 0 }
 		?: extractor.getAudioStreams().maxByOrNull { it.getBitrate() ?: 0 }
 
-	public fun handleStream(ctx: RoutingContext) {
+	/* googlevideo dislikes bare tool user agents */
+	private val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+	/* pure-JS playback path: pipe one raw googlevideo track through the server so
+	   the browser can fetch it same-origin (googlevideo sends no CORS headers for
+	   cross-origin fetch). Bytes pass through untouched: Range requests are
+   forwarded, so the player restarts a track at any byte offset without the
+   server muxing or transcoding anything */
+	public fun handleTrack(ctx: RoutingContext) {
 		val extractor = ctx.data<StreamExtractor>()["extractor"]!!
-		val params = ctx.queryParams()
-		val videoItag = (params["v"] ?: "").toIntOrNull()
-		val audioItag = (params["a"] ?: "").toIntOrNull()
-
-		if (videoItag == null || audioItag == null) {
-			ctx.response().setStatusCode(400).end("Missing v/a itag parameters")
+		val itag = (ctx.queryParams()["itag"] ?: "").toIntOrNull()
+		if (itag == null || itag <= 0) {
+			ctx.response().setStatusCode(400).end("Missing itag parameter")
 			return
 		}
 
-		/* URLs are rebuilt server-side: Google signatures expire, so never trust client-supplied stream URLs */
-		val video = extractor.getVideoStreams().plus(extractor.getVideoOnlyStreams()).find { it.getItag() == videoItag }
-		val audio = extractor.getAudioStreams().find { it.getItag() == audioItag }
-
-		if (video == null || audio == null) {
-			ctx.response().setStatusCode(404).end("Requested stream not available")
+		val stream = extractor.getVideoStreams().plus(extractor.getVideoOnlyStreams())
+			.find { it.getItag() == itag }
+			?: extractor.getAudioStreams().find { it.getItag() == itag }
+		if (stream == null) {
+			ctx.response().setStatusCode(404).end("Stream not available")
 			return
 		}
 
-		val isWebm = isWebmCodec(video.getCodec())
+		val url = stream.getContent()
+		val clen = Regex("clen=(\\d+)").find(url)?.groups[1]?.value?.toLongOrNull()
+		val rangeHeader = ctx.request().getHeader("Range")
 
-		/* the MSE player passes ?start=<sec>: fragmented pipe mode with restart-on-seek */
-		val startSec = (params["start"] ?: "").toIntOrNull()
+		ctx.response().putHeader("Content-Type", stream.getFormat()?.getMimeType() ?: "application/octet-stream")
+		ctx.response().putHeader("Accept-Ranges", "bytes")
+		if (clen != null) ctx.response().putHeader("X-Stream-Length", clen.toString())
+		ctx.response().setChunked(true)
 
-		/* dual-SourceBuffer tracks (?track=v|a&start=<sec>): Chromium cannot parse ffmpeg's
-		   muxed VP9+opus WebM (cross-track cluster-relative timecode regressions from opus
-		   preroll rounding), but single-track WebM pipes parse cleanly, so the player feeds
-		   video and audio into separate SourceBuffers from separate pipes */
-		val track = params["track"]
-		if (track == "v" || track == "a") {
-			if (startSec == null || !isWebm) {
-				ctx.response().setStatusCode(400).end("track requires start and a webm stream")
-				return
-			}
-			val trackItag = if (track == "v") videoItag else audioItag
-			val trackUrl = if (track == "v") video.getContent() else audio.getContent()
-			/* both tracks stream through the parallel feed: ffmpeg's own HTTP stack
-			   gets 403'd on the same URLs the feed fetches fine. Audio additionally
-			   tolerates a piped seek restart, since the pre-roll it must discard-read
-			   is only tens of megabytes */
-			muxer.streamSingle(ctx.response(), extractor.getId() + "-" + trackItag + "-" + track, trackUrl, startSec, track == "a")
-				.onFailure { err ->
-					println("TRACK FAILED: $err")
-					if (!ctx.response().ended()) {
-						ctx.response().setStatusCode(502).end("Track stream failed")
-					}
-				}
-			return
-		}
+		/* dedicated daemon thread: a stream holds its thread for the whole
+           connection and would exhaust the pooled Vert.x workers */
+		val worker = Thread {
+			try {
+				var request = HttpRequest.newBuilder(URI.create(url))
+					.header("User-Agent", USER_AGENT)
+					.timeout(Duration.ofSeconds(30))
+                if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                    request = request.header("Range", rangeHeader)
+                }
+                val upstream = HttpClient.newHttpClient()
+                    .send(request.build(), HttpResponse.BodyHandlers.ofInputStream())
+                if (upstream.statusCode() == 206) ctx.response().setStatusCode(206)
 
-		if (startSec != null) {
-			val cached = muxer.cachedFile(extractor.getId(), videoItag, audioItag, isWebm)
-			if (cached != null) {
-				/* already muxed: serve the real file so the browser can seek natively */
-				serveRange(ctx, cached)
-				return
-			}
-			muxer.streamFragmented(ctx.response(), extractor.getId(), videoItag, audioItag,
-				video.getContent(), audio.getContent(), listOf("m4a", "aac").contains(audio.getCodec()?.lowercase()), startSec, isWebm)
-				.onFailure { err ->
-					println("STREAM FAILED: $err")
-					if (!ctx.response().ended()) {
-						ctx.response().setStatusCode(502).end("Stream failed")
-					}
-				}
-			return
-		}
-
-		muxer.resolve(extractor.getId(), videoItag, audioItag, video.getContent(), audio.getContent(),
-			listOf("m4a", "aac").contains(audio.getCodec()?.lowercase()), ctx.response(), isWebm)
-			.onSuccess { file -> serveRange(ctx, file) }
-			.onFailure { err -> 
-				println("MUX FAILED: $err")
-				ctx.response().setStatusCode(502).end("Stream muxing failed")
-			}
-	}
+                val input = upstream.body()
+                val buffer = ByteArray(64 * 1024)
+                try {
+                    while (!ctx.response().closed()) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        /* backpressure: Vert.x buffers unboundedly otherwise, so a
+                           client that stops reading would make the server hold the
+                           whole track in heap */
+                        while (ctx.response().writeQueueFull()) Thread.sleep(50)
+                        ctx.response().write(Buffer.buffer(Arrays.copyOf(buffer, read)))
+                    }
+                } finally {
+                    input.close()
+                }
+                if (!ctx.response().ended()) ctx.response().end()
+            } catch (e: Exception) {
+                println("TRACK FETCH FAILED itag $itag: $e")
+                if (!ctx.response().ended()) ctx.response().setStatusCode(502).end("Track fetch failed")
+            }
+        }
+        worker.isDaemon = true
+        worker.start()
+    }
 
 	public fun handleStreamsJson(ctx: RoutingContext) {
 		val extractor = ctx.data<StreamExtractor>()["extractor"]!!
 		val debug = ctx.queryParams()["debug"] == "1"
+		ctx.response().putHeader("Content-Type", "application/json")
 		val infos = ArrayList<StreamInfo>()
 		for (s in extractor.getVideoStreams().plus(extractor.getVideoOnlyStreams())) {
 			infos.add(StreamInfo(s.getItag(), s.getCodec(), s.getFormat()?.getMimeType() ?: "", s.getBitrate(), s.getResolution(), if (debug) s.getContent() else ""))
@@ -214,42 +215,22 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 			infos.add(StreamInfo(s.getItag(), s.getCodec(), s.getFormat()?.getMimeType() ?: "", s.getBitrate(), null, if (debug) s.getContent() else ""))
 		}
 		ctx.response().putHeader("Content-Type", "application/json")
-		ctx.response().end(Json.encodeToString(StreamsInfo(extractor.getId(), extractor.getLength(), infos)))
+		var manifest = ""
+		if (debug) {
+			try {
+				manifest = extractor.getVideoOnlyStreams().plus(extractor.getVideoStreams())
+					.map { it.getManifestUrl() }
+                    .filterNotNull()
+                    .firstOrNull() ?: ""
+			} catch (e: Exception) { /* this service version has no manifest */ }
+		}
+		ctx.response().end(Json.encodeToString(StreamsInfo(extractor.getId(), extractor.getLength(), infos, manifest)))
 	}
 
 	@Serializable
 	public data class StreamInfo(val itag: Int, val codec: String?, val mime: String, val bitrate: Int, val resolution: String?, val url: String)
 	@Serializable
-	public data class StreamsInfo(val id: String, val duration: Long, val streams: List<StreamInfo>)
-
-	/* sendFile has no built-in range support; browsers need 206 responses to seek */
-	private fun serveRange(ctx: RoutingContext, file: File) {
-		val size = file.length()
-		ctx.response().putHeader("Content-Type", if (file.extension == "webm") "video/webm" else "video/mp4")
-		ctx.response().putHeader("Accept-Ranges", "bytes")
-
-		val rangeHeader = ctx.request().getHeader("Range")
-		if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
-			println("SERVE FULL ${file.name} (no Range header)")
-			ctx.response().sendFile(file.absolutePath)
-			return
-		}
-		println("SERVE RANGE ${file.name}: $rangeHeader")
-
-		val spec = rangeHeader.substring(6).split(",")[0].trim()
-		val parts = spec.split("-")
-		val start = parts[0].toLongOrNull() ?: 0L
-		var end = parts.getOrNull(1)?.toLongOrNull() ?: size - 1
-		if (start < 0 || start >= size) {
-			ctx.response().setStatusCode(416).end("Range not satisfiable")
-			return
-		}
-		if (end >= size) end = size - 1
-
-		ctx.response().setStatusCode(206)
-			.putHeader("Content-Range", "bytes $start-$end/$size")
-			.sendFile(file.absolutePath, start, end - start + 1)
-	}
+	public data class StreamsInfo(val id: String, val duration: Long, val streams: List<StreamInfo>, val manifestUrl: String = "")
 
 	public fun handleComments(ctx: RoutingContext) {
 		val id = ctx.pathParam("id")
