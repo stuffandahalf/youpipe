@@ -62,6 +62,13 @@
   }
 
   class YoupipePlayer extends HTMLElement {
+    /* htmx swaps remove the element from the page: without this teardown the
+       coverage interval, janitor, and fallback timeout keep running against a
+       detached video forever */
+    disconnectedCallback() {
+      if (this._teardown) this._teardown();
+    }
+
     connectedCallback() {
       if (this._ready) return;
       this._ready = true;
@@ -88,14 +95,27 @@
       let fellBack = false;
       let controller = null;
       let janitorTimer = null;
+      let coverInterval = null;
+      let fallbackTimeout = null;
       let mediaSource = null;
       let objectUrl = null;
       let vBuf = null, aBuf = null;
+
+      /* stop every timer and in-flight fetch this element started */
+      function teardown() {
+        if (janitorTimer) { clearInterval(janitorTimer); janitorTimer = null; }
+        if (coverInterval) { clearInterval(coverInterval); coverInterval = null; }
+        if (fallbackTimeout) { clearTimeout(fallbackTimeout); fallbackTimeout = null; }
+        if (controller) controller.abort();
+        if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+      }
+      this._teardown = teardown;
 
       function nativeFallback(reason) {
         if (fellBack) return;
         fellBack = true;
         if (controller) controller.abort();
+        if (janitorTimer) { clearInterval(janitorTimer); janitorTimer = null; }
         status.textContent = "";
         if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
         video.src = fallbackUrl || "";
@@ -184,7 +204,12 @@
         const targetMs = targetSec * 1000;
         const est = Math.floor((targetSec / duration) * track.clen);
         const span = 4 * 1024 * 1024;
-        for (let attempt = 0; attempt < 8; attempt++) {
+        /* A window at or below the estimate either contains a cluster starting
+           at or before targetMs (a valid append point) or lies entirely before
+           the target, in which case its last such cluster is still a valid — if
+           slightly early — start. Sliding backwards covers the case where the
+           variable-bitrate estimate put us past the target cluster */
+        for (let attempt = 0; attempt < 12; attempt++) {
           const from = Math.max(0, est - attempt * span);
           const probe = new AbortController();
           const timer = setTimeout(() => probe.abort(), 6000);
@@ -204,12 +229,15 @@
             }
             if (chosen) return from + chosen.offset;
           } catch (e) {
-            if (myController.signal.aborted) return est; /* superseded restart */
+            if (myController.signal.aborted) return 0; /* superseded restart */
           } finally {
             clearTimeout(timer);
           }
         }
-        return Math.max(0, est);
+        /* The estimate was off by more than the probe range. Returning it raw can
+           land mid-cluster, and appending from inside a cluster throws an MSE
+           parse error; byte 0 is always a parseable header start */
+        return 0;
       }
 
       async function streamTrack(track, myController, startSec, buffer, appender) {
@@ -282,13 +310,17 @@
          offsets, so only the overlap is actually playable */
       function playableOverlap() {
         let lo = -Infinity, hi = Infinity;
+        let anyTrack = false;
         for (const sb of [vBuf, aBuf]) {
-          if (!sb || !sb.buffered.length) return null;
+          if (!sb) continue; /* single-track streams have no audio buffer */
+          if (!sb.buffered.length) return null;
+          anyTrack = true;
           const i = sb.buffered.length - 1;
           lo = Math.max(lo, sb.buffered.start(i));
           hi = Math.min(hi, sb.buffered.end(i));
         }
-        return lo <= hi ? [lo, hi] : null;
+        /* no buffers yet (or all tracks pruned): nothing is playable */
+        return anyTrack && lo <= hi ? [lo, hi] : null;
       }
 
       /* true when every track has a buffered range containing target */
@@ -408,7 +440,7 @@
         ensureCovered(desiredSec);
       });
 
-      setInterval(() => {
+      coverInterval = setInterval(() => {
         if (fellBack || restarting) return;
         if (covered(video.currentTime)) { status.textContent = ""; return; } /* playhead is on data: let it run */
         if (!covered(desiredSec)) { ensureCovered(desiredSec); return; }
@@ -416,7 +448,7 @@
       }, 1000);
 
       /* if nothing ever arrives (YouTube throttling, expired signature), fall back */
-      setTimeout(() => {
+      fallbackTimeout = setTimeout(() => {
         if (!fellBack && !progressed) nativeFallback("no track delivered data");
       }, 12000);
 

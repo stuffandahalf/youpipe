@@ -27,10 +27,13 @@ import me.ganorton.youpipe.BasePage
 
 public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:id", basePath) {
 	/* the extractor holds signed googlevideo URLs valid for hours; reusing it means a
-	   seek restart does not pay for another YouTube page fetch. TTL keeps signatures fresh */
+	   seek restart does not pay for another YouTube page fetch. TTL keeps signatures
+   fresh, and the size cap evicts the oldest entries so a long-running server does not
+   accumulate a parsed extractor (and its stream list) for every video ever watched */
 	private data class CachedExtractor(val extractor: StreamExtractor, val fetchedAt: Long)
 	private val extractorCache = ConcurrentHashMap<String, CachedExtractor>()
 	private val extractorTtlMs = 10L * 60 * 1000
+	private val maxCachedExtractors = 64
 
 	/* support endpoints are registered before the tabs so /watch/:id/track is not
 	   swallowed by the /watch/:id/:tab route */
@@ -62,6 +65,11 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 		streamExtractor = this.service.getStreamExtractor(linkHandler.getUrl(videoId))
 		streamExtractor.fetchPage()
 		streamExtractor.getDescription()
+		/* bound the cache: evict the stalest entry before adding a new one */
+		if (extractorCache.size >= maxCachedExtractors) {
+			val oldest = extractorCache.entries.minByOrNull { it.value.fetchedAt }
+			if (oldest != null) extractorCache.remove(oldest.key)
+		}
 		extractorCache[videoId] = CachedExtractor(streamExtractor, System.currentTimeMillis())
 		ctx.data<StreamExtractor>().put("extractor", streamExtractor)
 	}
