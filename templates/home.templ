@@ -1,4 +1,27 @@
 @if{isFragment}
   <title>YouPipe</title>
 @end{}
-<p>Served from vert.x!</p>
+
+<section class="hero card">
+  <h1>YouPipe</h1>
+  <p>A lightweight YouTube front-end with no JavaScript required. Everything is rendered server-side and progressively enhanced with htmx.</p>
+</section>
+
+<div class="quick-links">
+  <a class="card" href="@{linkUtility.buildUrl(baseUrl, "/subscriptions")}">
+    <b>@{templateUtility.icon("rss_feed", "")} Subscriptions</b>
+    <span>Browse your channels and the latest feed.</span>
+  </a>
+  <a class="card" href="@{linkUtility.buildUrl(baseUrl, "/search")}">
+    <b>@{templateUtility.icon("search", "")} Search</b>
+    <span>Find videos, channels and playlists.</span>
+  </a>
+  <a class="card" href="@{linkUtility.buildUrl(baseUrl, "/playlists")}">
+    <b>@{templateUtility.icon("playlist_play", "")} Playlists</b>
+    <span>Playlists are collected from the channels you subscribe to.</span>
+  </a>
+  <a class="card" href="@{linkUtility.buildUrl(baseUrl, "/settings")}">
+    <b>@{templateUtility.icon("settings", "")} Settings</b>
+    <span>Import, export and tune subscription fetching.</span>
+  </a>
+</div>

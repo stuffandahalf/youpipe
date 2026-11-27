@@ -1,11 +1,7 @@
-<section
-  id="player-container"
-  hx-target="#player-container"
->
+<section id="player-container" class="player">
   <video
     id="player"
     controls="controls"
-    style="width: 100%"
     playsinline="playsinline"
     poster="@{thumbnailUrl}"
   >
@@ -18,28 +14,15 @@
       type="@{selectedStream.getMimeType()}"
     />
   </video>
-  <form action="@{basePath}/player" method="POST" target="_SELF">
-    <label>
-      <div>Resolution</div>
-      <select name="stream">
-        @foreach{stream : streamList}
-          <option
-            value="@{stream.toJson()}"
-            @if{stream.equals(selectedStream)}
-              disabled="disabled"
-              selected="selected"
-            @end{}
-          >
-            @{stream.getQuality()}
-            @if{stream.direct}
-              (Direct)
-            @else{}
-              (FFMPEG)
-            @end{}
-          </option>
-        @end{}
-      </select>
-    </label>
-    <button type="submit">Set</button>
-  </form>
+
+  <!-- plain links keep quality switching usable without javascript; htmx boost swaps in the page -->
+  <div class="quality-chips" aria-label="Video quality">
+    @foreach{stream : streamList}
+      @if{stream.equals(selectedStream)}
+        <span class="chip active">@{stream.getQuality()} @if{stream.direct}(Direct)@else{}(FFMPEG)@end{}</span>
+      @else{}
+        <a class="chip" href="@{basePath}?q=@{stream.getQuality()}&d=@{stream.direct}">@{stream.getQuality()} @if{stream.direct}(Direct)@else{}(FFMPEG)@end{}</a>
+      @end{}
+    @end{}
+  </div>
 </section>

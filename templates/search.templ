@@ -1,23 +1,11 @@
 @if{pageNum == 0 || !isFragment}
   <title>YouPipe | Search@if{query != ""} | @{query}@end{}</title>
-
-  <form action="@{linkUtility.buildUrl(baseUrl, "/search")}" target="_SELF">
-    <input type="search" name="query" value="@{query}" placeholder="Search Youtube" />
-    <input type="submit" value="Search" />
-  </form>
 @end{}
-
 
 @if{query == ""}
-  <p>Start searching</p>
-  <!-- TODO: Display history items here -->
+  <h1>Search</h1>
+  <p class="empty-state">Start searching using the box in the header.</p>
 @else{}
-  @code{allowPagination = true}
+  <h1>Results for &ldquo;@{query}&rdquo;</h1>
   @{templateLoader.load("common/listItems")}
-@end{}
-
-
-@if{pageNum == 0}
-  <style>
-  </style>
 @end{}

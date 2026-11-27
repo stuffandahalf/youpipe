@@ -54,7 +54,12 @@ class MainVerticle : VerticleBase() {
 			ctx.data<String>().put("pageTemplate", "home")
 			ctx.next()
 		}
-		//router.route("/").handler { ctx -> ctx.redirect("/subscriptions") }
+
+		/* playlists overview (playlists themselves are served by PlaylistPage) */
+		router.route("/playlists").handler { ctx ->
+			ctx.data<String>().put("pageTemplate", "playlists")
+			ctx.next()
+		}
 
 		router.route()
 		.handler(sessionHandler)

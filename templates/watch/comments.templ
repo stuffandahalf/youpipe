@@ -1,1 +1,5 @@
-@{templateLoader.load("common/listItems")}
+@if{commentsDisabled}
+  <p class="empty-state">Comments are disabled for this video.</p>
+@else{}
+  @{templateLoader.load("common/listItems")}
+@end{}

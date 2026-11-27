@@ -1,9 +1,7 @@
-@if{externalUrl != null}
-<div>
-  <a href="@{externalUrl}">Watch on YouTube</a>
-</div>
-@end{}
+<div class="card">
+  @if{externalUrl != null}
+    <p><a href="@{externalUrl}" target="_blank" rel="noopener">Watch on YouTube</a></p>
+  @end{}
 
-<div>
-  @{description}
+  <p>@{description}</p>
 </div>

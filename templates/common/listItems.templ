@@ -13,19 +13,13 @@
       @code{target = null}
     @end{}
 
-    <!--<p>@{item.url}</p>-->
-    <div class="list-item">
-      <!--@if{resultType == "STREAM"}
-      @else{resultType == "CHANNEL"}
-      @else{resultType == "PLAYLIST"}
-      @else{resultType == "COMMENT"}
-      @else{}
-      @end{}-->
-
-      <img
-        srcset="@{templateUtility.buildImageSrcset(item.getThumbnails())}" alt="thumbnail"
-        loading="lazy"
-      />
+    <article class="list-item">
+      @if{item.getThumbnails().size() > 0}
+        <img
+          srcset="@{templateUtility.buildImageSrcset(item.getThumbnails())}" alt="@{item.name}"
+          loading="lazy"
+        />
+      @end{}
       <div class="details">
         @if{target == null}
           <span>@{item.name}</span>
@@ -45,67 +39,20 @@
             <span>@{item.getDescription()}</span>
             <span>@{templateUtility.truncateNumber(item.getSubscriberCount())} subscribers</span>
           @else{resultType == "PLAYLIST"}
-            <p>PLAYLIST</p>
+            <span>Playlist</span>
           @else{resultType == "COMMENT"}
             <p>@{item.getCommentText().getContent()}</p>
-            <div>
-              @{templateUtility.icon("thumb_up", "")} @{templateUtility.truncateNumber(extractor.getLikeCount())}
-            </div>
-          @else{}
           @end{}
         </div>
       </div>
-    </div>
-
-    <!-- TODO: fill these out in the handler -->
-    <!--<div
-      hx-trigger="click"
-      @if{item.infoType.toString() == "STREAM"}
-        hx-get="@{linkUtility.buildUrl(baseUrl, "/watch/" + item.url.substring(item.url.lastIndexOf("=") + 1))}"
-        class="result stream-result"
-      @else{item.infoType.toString() == "CHANNEL"}
-        hx-get="@{linkUtility.buildUrl(baseUrl, "/channel" + item.url.substring(item.url.lastIndexOf("/")))}"
-        class="result channel-result"
-      @else{item.infoType.toString() == "PLAYLIST"}
-        hx-get="@{item.url}"
-        class="result playlist-result"
-      @else{}
-        class="result unknown-result"
-      @end{}
-    >
-      <img
-        srcset="
-          @foreach{thumbnail : item.thumbnails}
-            @{thumbnail.url} @{thumbnail.width}w
-          @end{","}
-        "
-        alt="thumbnail"
-      />
-      <p>@{item.name}</p>
-      @if{item.infoType.toString() == "STREAM"}
-        <p>@{item.uploaderName}</p>
-        <p>@{item.viewCount} - @{item.textualUploadDate}</p>
-      @end{}
-
-      <pre>@{item}</pre>
-      <br>
-    </div>-->
+    </article>
   @end{}
 </div>
 
 @if{paginationPath != null}
-  <div
-    hx-target="this"
-    hx-swap="outerHTML"
-  >
-  <!--<div
-    hx-get="@{paginationPath}?query=@{query}&page=@{pageNum + 1}"
-    hx-target="this"
-    hx-swap="outerHTML"
-    hx-trigger="revealed"
-  >-->
-    <!-- fallback in case js is disabled -->
-    <form action="@{paginationPath}" target="_SELF" method="GET">
+  <!-- the form works without javascript; htmx boost turns it into an in-page swap -->
+  <div class="pagination">
+    <form action="@{paginationPath}" method="get" target="_SELF">
       @if{paginationContext.metadata != null}
         @foreach{pair : paginationContext.metadata.entrySet()}
           <input type="hidden" name="@{pair.key}" value="@{pair.value}" />
