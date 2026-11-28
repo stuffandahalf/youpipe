@@ -41,8 +41,13 @@
         background-color: var(--theme-secondary);
       }
 
+      /* material symbols ligatures default to a fixed 24px box, so they ride
+         above/below the text they sit next to. Scale them with the surrounding
+         text and nudge them onto its optical centre. */
       .material-symbols-outlined {
-        vertical-align: text-bottom;
+        font-size: 1.25em;
+        line-height: 1;
+        vertical-align: -0.2em;
       }
 
       /* htmx loading indicator (hidden until a request is in flight) */
@@ -208,6 +213,7 @@
       .secondary-details {
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: var(--space-1);
         color: var(--text-secondary);
         font-size: 0.9rem;
@@ -227,6 +233,8 @@
         margin-top: var(--space-3);
         display: flex;
         justify-content: center;
+        align-items: center;
+        gap: var(--space-1);
       }
 
       /* watch page */
@@ -308,6 +316,7 @@
       .video-stats {
         margin-left: auto;
         display: flex;
+        align-items: center;
         gap: var(--space-2);
         color: var(--text-secondary);
       }
