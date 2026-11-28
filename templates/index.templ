@@ -23,7 +23,7 @@
 
         --radius: 8px;
         --card-bg: rgba(255, 255, 255, 0.06);
-        --content-width: 1200px;
+        --content-width: 1600px;
       }
 
       *, *::before, *::after {
@@ -68,27 +68,19 @@
         padding: var(--space-2) var(--space-3);
         display: flex;
         flex-wrap: wrap;
+        justify-content: space-between;
         gap: var(--space-2);
         align-items: center;
       }
 
-      .brand {
-        font-weight: bold;
-        font-size: 1.15rem;
-        text-decoration: none;
-      }
-
-      .nav-search {
+      .nav-section {
         display: flex;
-        gap: var(--space-1);
-        flex: 1 1 240px;
-        min-width: 220px;
-      }
-
-      .nav-links {
-        display: flex;
-        gap: var(--space-2);
         align-items: center;
+      }
+
+      .nav-section > * {
+        margin-left: var(--space-1);
+        margin-right: var(--space-1);
       }
 
       main {
@@ -221,6 +213,11 @@
         aspect-ratio: 9 / 16;
       }
 
+      /* comments are always presented as a single column */
+      .comments .list-items {
+        grid-template-columns: 1fr;
+      }
+
       .pagination {
         margin-top: var(--space-3);
         display: flex;
@@ -247,24 +244,30 @@
         border-radius: var(--radius);
       }
 
-      .quality-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-1);
+      .quality-picker {
         margin-top: var(--space-2);
+        background-color: var(--card-bg);
+        border-radius: var(--radius);
+        padding: var(--space-1) var(--space-2);
       }
 
-      .chip {
-        padding: 6px 12px;
-        border-radius: 999px;
-        background-color: rgba(255, 255, 255, 0.08);
-        text-decoration: none;
-        font-size: 0.9rem;
+      .quality-picker summary {
+        cursor: pointer;
       }
 
-      .chip.active {
-        background-color: var(--theme-primary);
-        font-weight: bold;
+      .quality-picker form {
+        display: flex;
+        gap: var(--space-2);
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: var(--space-1);
+      }
+
+      /* search */
+      .search-form {
+        display: flex;
+        gap: var(--space-1);
+        margin-bottom: var(--space-2);
       }
 
       .video-meta h1 {
@@ -405,16 +408,17 @@
   </head>
   <body hx-target="main" hx-swap="innerHTML show:no-scroll" hx-boost="true" hx-indicator=".htmx-indicator">
     <nav>
-      <a class="brand" href="@{linkUtility.buildUrl(baseUrl, "/")}">@{templateUtility.icon("home", "Home")} YouPipe</a>
-      <form class="nav-search" action="@{linkUtility.buildUrl(baseUrl, "/search")}" method="get">
-        <input type="search" name="query" value="@{query}" placeholder="Search YouTube" aria-label="Search YouTube" />
-        <button type="submit">Search</button>
-      </form>
-      <div class="nav-links">
+      <div class="nav-section">
+        <a href="@{linkUtility.buildUrl(baseUrl, "/")}">@{templateUtility.icon("home", "Home")}</a>
+        <span class="htmx-indicator">@{templateUtility.icon("progress_activity", "Loading")}</span>
+      </div>
+      <div class="nav-section">
         <a href="@{linkUtility.buildUrl(baseUrl, "/subscriptions")}">Subscriptions</a>
         <a href="@{linkUtility.buildUrl(baseUrl, "/playlists")}">Playlists</a>
-        <a href="@{linkUtility.buildUrl(baseUrl, "/settings")}">Settings</a>
-        <span class="htmx-indicator">@{templateUtility.icon("progress_activity", "Loading")}</span>
+      </div>
+      <div class="nav-section">
+        <a href="@{linkUtility.buildUrl(baseUrl, "/search")}">@{templateUtility.icon("search", "Search")}</a>
+        <a href="@{linkUtility.buildUrl(baseUrl, "/settings")}">@{templateUtility.icon("settings", "Settings")}</a>
       </div>
     </nav>
     <main hx-history-elt>

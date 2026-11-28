@@ -15,14 +15,31 @@
     />
   </video>
 
-  <!-- plain links keep quality switching usable without javascript; htmx boost swaps in the page -->
-  <div class="quality-chips" aria-label="Video quality">
-    @foreach{stream : streamList}
-      @if{stream.equals(selectedStream)}
-        <span class="chip active">@{stream.getQuality()} @if{stream.direct}(Direct)@else{}(FFMPEG)@end{}</span>
-      @else{}
-        <a class="chip" href="@{basePath}?q=@{stream.getQuality()}&d=@{stream.direct}">@{stream.getQuality()} @if{stream.direct}(Direct)@else{}(FFMPEG)@end{}</a>
-      @end{}
-    @end{}
-  </div>
+  <!-- the picker is tucked behind a details element; the GET form works without javascript -->
+  <details class="quality-picker">
+    <summary>@{templateUtility.icon("settings", "")} Quality</summary>
+    <form action="@{basePath}" method="get" target="_SELF">
+      <label>
+        <span>Resolution</span>
+        <select name="stream">
+          @foreach{stream : streamList}
+            <option
+              value="@{stream.toJson()}"
+              @if{stream.equals(selectedStream)}
+                selected="selected"
+              @end{}
+            >
+              @{stream.getQuality()}
+              @if{stream.direct}
+                (Direct)
+              @else{}
+                (FFMPEG)
+              @end{}
+            </option>
+          @end{}
+        </select>
+      </label>
+      <button type="submit">Set</button>
+    </form>
+  </details>
 </section>

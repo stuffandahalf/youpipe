@@ -1,11 +1,14 @@
 @if{pageNum == 0 || !isFragment}
   <title>YouPipe | Search@if{query != ""} | @{query}@end{}</title>
+
+  <form class="search-form" action="@{linkUtility.buildUrl(baseUrl, "/search")}" method="get" target="_SELF">
+    <input type="search" name="query" value="@{query}" placeholder="Search YouTube" aria-label="Search YouTube" />
+    <button type="submit">Search</button>
+  </form>
 @end{}
 
 @if{query == ""}
-  <h1>Search</h1>
-  <p class="empty-state">Start searching using the box in the header.</p>
+  <p class="empty-state">Start searching</p>
 @else{}
-  <h1>Results for &ldquo;@{query}&rdquo;</h1>
   @{templateLoader.load("common/listItems")}
 @end{}
