@@ -60,7 +60,7 @@
       }
 
       /* layout shell */
-      nav {
+      .site-nav {
         background-color: var(--theme-primary);
         position: sticky;
         top: 0;
@@ -153,6 +153,7 @@
       .tabs {
         display: flex;
         flex-wrap: wrap;
+        justify-content: center;
         gap: var(--space-1);
       }
 
@@ -407,7 +408,7 @@
     </style>
   </head>
   <body hx-target="main" hx-swap="innerHTML show:no-scroll" hx-boost="true" hx-indicator=".htmx-indicator">
-    <nav>
+    <nav class="site-nav">
       <div class="nav-section">
         <a href="@{linkUtility.buildUrl(baseUrl, "/")}">@{templateUtility.icon("home", "Home")}</a>
         <span class="htmx-indicator">@{templateUtility.icon("progress_activity", "Loading")}</span>
