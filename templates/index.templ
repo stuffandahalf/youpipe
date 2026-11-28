@@ -155,7 +155,7 @@
         flex-wrap: wrap;
         justify-content: center;
         gap: var(--space-1);
-        background-color: var(--theme-primary);
+        background-color: var(--text-secondary);
         padding: var(--space-1) var(--space-2);
         border-radius: var(--radius);
       }
@@ -163,13 +163,14 @@
       .tab {
         padding: 6px 14px;
         border-radius: 999px;
-        background-color: rgba(255, 255, 255, 0.12);
+        background-color: rgba(255, 255, 255, 0.85);
+        color: var(--theme-secondary);
         text-decoration: none;
       }
 
       .tab.active {
-        background-color: var(--text-primary);
-        color: var(--theme-secondary);
+        background-color: var(--theme-primary);
+        color: var(--text-primary);
         font-weight: bold;
       }
 
