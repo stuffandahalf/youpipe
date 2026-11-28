@@ -241,6 +241,17 @@
         .watch-layout {
           grid-template-columns: 1fr;
         }
+
+        /* tabs stretch across the full width, evenly sized for touch */
+        .tabs {
+          justify-content: stretch;
+        }
+
+        .tab {
+          flex: 1 1 auto;
+          text-align: center;
+          padding: 10px 14px;
+        }
       }
 
       .player video {
