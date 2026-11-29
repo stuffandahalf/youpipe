@@ -6,6 +6,7 @@ package me.ganorton.youpipe.pages
 import io.vertx.ext.web.RoutingContext
 import java.io.FileInputStream
 import java.time.Instant
+import kotlinx.serialization.json.Json
 import org.schabi.newpipe.extractor.feed.FeedExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.local.subscription.workers.SubscriptionItem
@@ -21,7 +22,8 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 
 	public override val supportHandlers: Map<String, (RoutingContext) -> Unit> = mapOf(
 		"import" to ::handleImport,
-		"refresh" to ::handleRefreshFeed)
+		"refresh" to ::handleRefreshFeed,
+		"export" to ::handleExport)
 
 	public override fun handle(ctx: RoutingContext) { }
 
@@ -58,6 +60,13 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 		println("SubscriptionHandler::handleRefreshFeed (THIS WILL TAKE A WHILE)")
 		SubscriptionManager.retrieveFeed()
 		this.redirect(ctx, "$basePath/feed")
+	}
+
+	public fun handleExport(ctx: RoutingContext) {
+		ctx.response()
+			.putHeader("Content-Type", "application/json")
+			.putHeader("Content-Disposition", "attachment; filename=\"subscriptions.json\"")
+			.end(Json.encodeToString(SubscriptionManager.data))
 	}
 
 	public fun handleAdd(ctx: RoutingContext) {

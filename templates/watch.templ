@@ -1,55 +1,26 @@
 <title>YouPipe | Video | @{extractor.getName()}</title>
 
-<section>
-  @{templateLoader.load("watch/player")}
+<div class="watch-layout">
+  <section class="watch-main">
+    @{templateLoader.load("watch/player")}
 
-  <div id="overview" style="display: flex; flex-direction: column;">
-    <p>@{extractor.getName()}</p>
-    <div style="display: flex;">
-      <img alttext="channel logo" />
-      <div style="display: flex; flex-direction: column; flex-grow: 1;">
-        <div><a href="@{linkUtility.buildChannelUrl(baseUrl, extractor.getUploaderUrl())}">@{extractor.getUploaderName()}</a></div>
-        <div>@{templateUtility.truncateNumber(extractor.getUploaderSubscriberCount())} subscribers</div>
-      </div>
-      <div style="display: flex; flex-direction: column;">
-        <div>@{extractor.getViewCount()} views</div>
-        <div>@{templateUtility.icon("thumb_up", "")} @{templateUtility.truncateNumber(extractor.getLikeCount())}</div>
+    <div class="video-meta card">
+      <h1>@{extractor.getName()}</h1>
+      <div class="channel-row">
+        <img class="avatar" srcset="@{templateUtility.buildImageSrcset(extractor.getUploaderAvatars())}" alt="@{extractor.getUploaderName()} avatar" />
+        <div>
+          <a href="@{linkUtility.buildChannelUrl(baseUrl, extractor.getUploaderUrl())}">@{extractor.getUploaderName()}</a>
+          <div class="secondary-details">@{templateUtility.truncateNumber(extractor.getUploaderSubscriberCount())} subscribers</div>
+        </div>
+        <div class="video-stats">
+          <span>@{templateUtility.truncateNumber(extractor.getViewCount())} views</span>
+          <span>@{templateUtility.icon("thumb_up", "")} @{templateUtility.truncateNumber(extractor.getLikeCount())}</span>
+        </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div>
-    <!-- controls for saving/downloading the video -->
-  </div>
-</section>
-
-<aside>
-  @{templateLoader.load("common/tabs")}
-</aside>
-
-
-<style>
-main {
-  display: flex;
-  justify-content: normal;
-
-  @media @{isMobile} {
-    flex-direction: column;
-  }
-
-  & > * {
-    margin: var(--space-1);
-  }
-
-  section {
-    display: flex;
-    flex-direction: column;
-    /*flex: 3 1 75%;*/
-  }
-
-  aside {
-    flex: 1 0 25%;
-  }
-}
-
-</style>
+  <aside class="watch-sidebar">
+    @{templateLoader.load("common/tabs")}
+  </aside>
+</div>

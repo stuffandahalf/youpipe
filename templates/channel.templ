@@ -1,40 +1,18 @@
 <title>YouPipe | Channel | @{extractor.getName()}</title>
-<style>
-.channel-details {
-  &, & div {
-    display: flex;
-  }
 
-  &, & .overview {
-    align-items: center;
-  }
+<div class="channel-banner">
+  <img srcset="@{templateUtility.buildImageSrcset(extractor.getBanners())}" alt="channel banner" />
+</div>
 
-  flex-direction: row;
-  justify-content: space-between;
-
-  .overview > div {
-    flex-direction: column;
-  }
-}
-</style>
-
-<img srcset="@{templateUtility.buildImageSrcset(extractor.getBanners())}" alt="channel banner" />
-<div class="channel-details">
-  <div class="overview">
-    <img class="channel-avatar" srcset="@{templateUtility.buildImageSrcset(extractor.getAvatars())}" alt="channel avatar" />
-    <div>
-      <span>@{extractor.getName()}</span>
-      <span>@{templateUtility.truncateNumber(extractor.getSubscriberCount())} subscribers</span>
-    </div>
+<header class="channel-header card">
+  <img class="channel-avatar" srcset="@{templateUtility.buildImageSrcset(extractor.getAvatars())}" alt="channel avatar" />
+  <div class="channel-info">
+    <h1>@{extractor.getName()}</h1>
+    <p>@{templateUtility.truncateNumber(extractor.getSubscriberCount())} subscribers</p>
   </div>
   <div class="actions">
     @{templateLoader.load("channel/subscribe-btn")}
   </div>
-</div>
-
-<!--<pre>@{extractor}</pre>-->
-
-<div>
-</div>
+</header>
 
 @{templateLoader.load("common/tabs")}

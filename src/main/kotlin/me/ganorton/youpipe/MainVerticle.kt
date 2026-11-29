@@ -54,7 +54,12 @@ class MainVerticle : VerticleBase() {
 			ctx.data<String>().put("pageTemplate", "home")
 			ctx.next()
 		}
-		//router.route("/").handler { ctx -> ctx.redirect("/subscriptions") }
+
+		/* playlists overview (playlists themselves are served by PlaylistPage) */
+		router.route("/playlists").handler { ctx ->
+			ctx.data<String>().put("pageTemplate", "playlists")
+			ctx.next()
+		}
 
 		router.route()
 		.handler(sessionHandler)
@@ -136,7 +141,8 @@ class MainVerticle : VerticleBase() {
 				println("TEMPLATES ($isFragment) - $rootTemplate - $pageTemplate - $tabTemplate")
 
 				//try {
-					val template = if (!isFragment) rootTemplate else (pageTemplate ?: tabTemplate)
+					/* tab fragments render the full container so the nav reflects the active tab */
+					val template = if (!isFragment) rootTemplate else (pageTemplate ?: "common/tabs")
 					val content = templateLoader.load(template!!)
 					ctx.end(content)
 				/*} catch (err: Throwable) {

@@ -1,9 +1,15 @@
-<p><b>An unexpected error ocurred</b></p>
-<p>@{exception.toString()}</p>
+<div class="card alert">
+  <h1>An unexpected error occurred</h1>
+  <p>@{exception.toString()}</p>
 
-<p>Stack trace:
-<ul>
-  @foreach{point : exception.getStackTrace()}
-    <li>@{point}</li>
-  @end{}
-</ul>
+  <details>
+    <summary>Stack trace</summary>
+    <ul>
+      @foreach{point : exception.getStackTrace()}
+        <li>@{point}</li>
+      @end{}
+    </ul>
+  </details>
+
+  <p><a class="button" href="@{linkUtility.buildUrl(baseUrl, "/")}">Back to home</a></p>
+</div>

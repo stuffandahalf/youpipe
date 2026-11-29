@@ -1,13 +1,10 @@
-<div class="tab-container">
-  <div class="tabs" hx-target="#tab-content">
+<div class="tab-container" hx-target="closest .tab-container" hx-swap="outerHTML show:no-scroll">
+  <nav class="tabs">
     @foreach{tab : tabList}
-      <form class="tab" action="@{basePath}/@{tab.tabName}" method="GET" target="_SELF">
-        <button type="submit">@{tab.tabName}</button>
-      </form>
+      <a class="tab@if{activeTab == tab.tabName} active@end{}" href="@{basePath}/@{tab.tabName}"@if{activeTab == tab.tabName} aria-current="true"@end{}>@{tab.tabName}</a>
     @end{}
-  </div>
+  </nav>
   <div id="tab-content" class="tab-content">
     @{templateLoader.load(tabTemplate)}
   </div>
 </div>
-

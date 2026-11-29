@@ -48,7 +48,9 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
 		ctx.data<List<StreamOption>>().put("streamList", streamList)
 
 		var selectedStream = streamList[0]
-		val selectedStreamEncoded = ctx.request().getParam("stream")
+		/* use ctx.queryParam (not request().getParam) so the selection survives the
+		 * reroute to the default tab, which resets the request query string */
+		val selectedStreamEncoded = ctx.queryParam("stream").getOrNull(0)
 		if (selectedStreamEncoded != null) {
 			selectedStream = Json.decodeFromString<StreamOption>(selectedStreamEncoded.replace('\'', '"'))
 		} else {

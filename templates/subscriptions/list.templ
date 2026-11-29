@@ -1,5 +1,9 @@
-@foreach{sub : subscriptions}
-<div>
-  <a href="@{linkUtility.buildChannelUrl(baseUrl, sub.url)}">@{sub.name}</a>
-</div>
+@if{subscriptions.size() == 0}
+  <p class="empty-state">No subscriptions yet. Import an export from the Settings page, or subscribe from a channel page.</p>
 @end{}
+
+<div class="subscription-list">
+  @foreach{sub : subscriptions}
+    <a class="card" href="@{linkUtility.buildChannelUrl(baseUrl, sub.url)}">@{sub.name}</a>
+  @end{}
+</div>
