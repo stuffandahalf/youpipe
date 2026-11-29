@@ -38,11 +38,11 @@ body {
   to { transform: rotate(360deg); }
 }
 .htmx-indicator {
-  display: none;
+  visibility: hidden;
 }
 .htmx-request .htmx-indicator,
 .htmx-request.htmx-indicator {
-  display: inline-block;
+  visibility: visible;
   animation: rotate 2s linear infinite;
 }
 
@@ -61,7 +61,31 @@ body {
 
 .nav-section {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+}
+
+@supports (display: grid) {
+  .site-nav {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .nav-section {
+    min-width: 0;
+  }
+
+  .nav-section:first-child {
+    justify-content: flex-start;
+  }
+
+  .nav-section:nth-child(2) {
+    justify-content: center;
+  }
+
+  .nav-section:last-child {
+    justify-content: flex-end;
+  }
 }
 
 .nav-section > * {
