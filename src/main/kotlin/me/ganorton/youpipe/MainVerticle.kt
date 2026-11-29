@@ -28,7 +28,6 @@ import me.ganorton.youpipe.utilities.TemplateUtility
 
 class MainVerticle : VerticleBase() {
 	override fun start() : Future<*> {
-		val mobileBreakpoint = "768px"
 		val templateDir = "templates"
 		val templateExt = ".templ"
 		val staticDir = "static"
@@ -67,10 +66,6 @@ class MainVerticle : VerticleBase() {
 		.handler { ctx ->
 			/* setup routing options */
 			ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(ctx.data<String>()["basePath"]))
-
-			/* CSS shenanigans */
-			ctx.data<String>().put("mobileBreakpoint", mobileBreakpoint)
-			ctx.data<String>().put("isMobile", "screen and (width < $mobileBreakpoint)")
 
 			/* add template utilities */
 			ctx.data<Boolean>().put("isFragment", ctx.request().getHeader("HX-Request") != null)
