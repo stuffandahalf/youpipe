@@ -9,7 +9,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" />
 
-    <!-- shared layout rules -->
     <style>
       :root {
         --theme-primary: #952922;
@@ -30,7 +29,6 @@
         box-sizing: border-box;
       }
 
-      /* sitewide colours */
       body, a {
         color: var(--text-primary);
       }
@@ -41,16 +39,12 @@
         background-color: var(--theme-secondary);
       }
 
-      /* material symbols ligatures default to a fixed 24px box, so they ride
-         above/below the text they sit next to. Scale them with the surrounding
-         text and nudge them onto its optical centre. */
       .material-symbols-outlined {
         font-size: 1.25em;
         line-height: 1;
         vertical-align: -0.2em;
       }
 
-      /* htmx loading indicator (hidden until a request is in flight) */
       @keyframes rotate {
         from { transform: rotate(0deg); }
         to { transform: rotate(360deg); }
@@ -64,7 +58,6 @@
         animation: rotate 2s linear infinite;
       }
 
-      /* layout shell */
       .site-nav {
         background-color: var(--theme-primary);
         position: sticky;
@@ -104,7 +97,6 @@
         gap: var(--space-2);
       }
 
-      /* form controls */
       input, select, button {
         font: inherit;
       }
@@ -132,7 +124,6 @@
         filter: brightness(1.15);
       }
 
-      /* shared components */
       .card {
         background-color: var(--card-bg);
         border-radius: var(--radius);
@@ -148,7 +139,6 @@
         border-left: 4px solid var(--theme-primary);
       }
 
-      /* tabs */
       .tab-container {
         display: flex;
         flex-direction: column;
@@ -178,7 +168,6 @@
         font-weight: bold;
       }
 
-      /* result grids */
       .list-items {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -219,12 +208,10 @@
         font-size: 0.9rem;
       }
 
-      /* portrait thumbnails for shorts */
       .shorts .list-item img {
         aspect-ratio: 9 / 16;
       }
 
-      /* comments are always presented as a single column */
       .comments .list-items {
         grid-template-columns: 1fr;
       }
@@ -237,7 +224,6 @@
         gap: var(--space-1);
       }
 
-      /* watch page */
       .watch-layout {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 340px;
@@ -250,7 +236,6 @@
           grid-template-columns: 1fr;
         }
 
-        /* tabs stretch across the full width, evenly sized for touch */
         .tabs {
           justify-content: stretch;
         }
@@ -287,7 +272,6 @@
         margin-top: var(--space-1);
       }
 
-      /* search */
       .search-form {
         display: flex;
         gap: var(--space-1);
@@ -326,7 +310,6 @@
         top: calc(var(--space-2) + 48px);
       }
 
-      /* channel page */
       .channel-banner img {
         width: 100%;
         max-height: 300px;
@@ -359,7 +342,6 @@
         color: var(--text-secondary);
       }
 
-      /* playlist and page headers */
       .page-header {
         display: flex;
         gap: var(--space-2);
@@ -379,7 +361,6 @@
         margin: 0 0 4px;
       }
 
-      /* subscriptions */
       .feed-status {
         display: flex;
         justify-content: space-between;
@@ -399,7 +380,6 @@
         text-decoration: none;
       }
 
-      /* settings */
       .settings-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -411,7 +391,6 @@
         margin: var(--space-1) 0;
       }
 
-      /* home */
       .hero h1 {
         margin-top: 0;
       }

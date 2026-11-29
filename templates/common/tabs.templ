@@ -1,5 +1,3 @@
-<!-- tab fragments render this whole container, so boosted links and pagination
-     forms swap it in place and the nav always shows the real active tab -->
 <div class="tab-container" hx-target="closest .tab-container" hx-swap="outerHTML show:no-scroll">
   <nav class="tabs">
     @foreach{tab : tabList}

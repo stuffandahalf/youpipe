@@ -50,7 +50,6 @@
 </div>
 
 @if{paginationPath != null}
-  <!-- the form works without javascript; htmx boost turns it into an in-page swap -->
   <div class="pagination">
     <form action="@{paginationPath}" method="get" target="_SELF">
       @if{paginationContext.metadata != null}
