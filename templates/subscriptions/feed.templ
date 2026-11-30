@@ -1,17 +1,17 @@
-<p>ALL SUBSCRIPTIONS (Last Updated @{feedLastUpdated})</p>
-<form action="@{basePath}/refresh" hx-target="#tab-content">
-  <button type="submit">Refresh</button>
-</form>
+<div class="feed-status card">
+  <span>All subscriptions &mdash; last updated @{feedLastUpdated}</span>
+  <a class="button" href="@{basePath}/refresh">@{templateUtility.icon("refresh", "")} Refresh</a>
+</div>
 
 @if{failures.size() > 0}
-<div>
-  <b>Failed to retrieve</b>
-  <ul>
-    @foreach{failure : failures}
-      <li>@{failure.name}</li>
-    @end{}
-  </ul>
-</div>
+  <div class="alert card">
+    <b>Failed to retrieve</b>
+    <ul>
+      @foreach{failure : failures}
+        <li>@{failure.name}</li>
+      @end{}
+    </ul>
+  </div>
 @end{}
 
 @{templateLoader.load("common/listItems")}

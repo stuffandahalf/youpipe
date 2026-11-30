@@ -72,7 +72,9 @@ public abstract class BasePage(public val basePath: String, public val templateB
 					if (!this.isFragment(ctx)) {
 						this.mainHandler(ctx)
 					} else {
+						/* fragments re-render the whole tab container, so the nav needs its tab list too */
 						this.setup(ctx)
+						ctx.data<Iterable<TabHandler>>().put("tabList", this.tabs.filter { this.filterTab(ctx, it) })
 					}
 					ctx.next()
 				} catch (e: Exception) {

@@ -1,5 +1,6 @@
 <section
   id="player-container"
+  class="player"
   hx-target="#player-container"
 >
   @if{!selectedStream.direct}
@@ -14,38 +15,39 @@
     <video
       id="player"
       controls="controls"
-      style="width: 100%"
       playsinline="playsinline"
       preload="none"
       poster="@{thumbnailUrl}"
-      src="@{selectedStream.getUrl()}"
     >
       <source src="@{selectedStream.getUrl()}" type="@{selectedStream.getMimeType()}" />
     </video>
   @end{}
   <script src="/youpipe-player.js"></script>
-  <form action="@{basePath}" method="GET">
-    <label>
-      <div>Resolution</div>
-      <select name="stream">
-        @foreach{stream : streamList}
-          <option
-            value="@{stream.toJson()}"
-            @if{stream.equals(selectedStream)}
-              disabled="disabled"
-              selected="selected"
-            @end{}
-          >
-            @{stream.getQuality()}
-            @if{stream.direct}
-              (Direct)
-            @else{}
-              (HQ)
-            @end{}
-          </option>
-        @end{}
-      </select>
-    </label>
-    <button type="submit">Set</button>
-  </form>
+
+  <details class="quality-picker">
+    <summary>@{templateUtility.icon("settings", "")} Quality</summary>
+    <form action="@{basePath}" method="get">
+      <label>
+        <span>Resolution</span>
+        <select name="stream">
+          @foreach{stream : streamList}
+            <option
+              value="@{stream.toJson()}"
+              @if{stream.equals(selectedStream)}
+                selected="selected"
+              @end{}
+            >
+              @{stream.getQuality()}
+              @if{stream.direct}
+                (Direct)
+              @else{}
+                (HQ)
+              @end{}
+            </option>
+          @end{}
+        </select>
+      </label>
+      <button type="submit">Set</button>
+    </form>
+  </details>
 </section>

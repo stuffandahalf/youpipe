@@ -28,7 +28,6 @@ import me.ganorton.youpipe.utilities.TemplateUtility
 
 class MainVerticle : VerticleBase() {
 	override fun start() : Future<*> {
-		val mobileBreakpoint = "768px"
 		val templateDir = "templates"
 		val templateExt = ".templ"
 		val staticDir = "static"
@@ -54,7 +53,12 @@ class MainVerticle : VerticleBase() {
 			ctx.data<String>().put("pageTemplate", "home")
 			ctx.next()
 		}
-		//router.route("/").handler { ctx -> ctx.redirect("/subscriptions") }
+
+		/* playlists overview (playlists themselves are served by PlaylistPage) */
+		router.route("/playlists").handler { ctx ->
+			ctx.data<String>().put("pageTemplate", "playlists")
+			ctx.next()
+		}
 
 		router.route()
 		.handler(sessionHandler)
@@ -62,10 +66,6 @@ class MainVerticle : VerticleBase() {
 		.handler { ctx ->
 			/* setup routing options */
 			ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(ctx.data<String>()["basePath"]))
-
-			/* CSS shenanigans */
-			ctx.data<String>().put("mobileBreakpoint", mobileBreakpoint)
-			ctx.data<String>().put("isMobile", "screen and (width < $mobileBreakpoint)")
 
 			/* add template utilities */
 			ctx.data<Boolean>().put("isFragment", ctx.request().getHeader("HX-Request") != null)
@@ -136,7 +136,8 @@ class MainVerticle : VerticleBase() {
 				println("TEMPLATES ($isFragment) - $rootTemplate - $pageTemplate - $tabTemplate")
 
 				//try {
-					val template = if (!isFragment) rootTemplate else (pageTemplate ?: tabTemplate)
+					/* tab fragments render the full container so the nav reflects the active tab */
+					val template = if (!isFragment) rootTemplate else (pageTemplate ?: "common/tabs")
 					val content = templateLoader.load(template!!)
 					ctx.end(content)
 				/*} catch (err: Throwable) {
