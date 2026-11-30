@@ -3,50 +3,79 @@
 
 package me.ganorton.youpipe
 
-import io.vertx.core.MultiMap
-import io.vertx.core.buffer.Buffer
-import io.vertx.core.http.HttpClient
-import io.vertx.core.http.HttpMethod
-import io.vertx.core.http.RequestOptions
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
 
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 
-public class DownloaderImpl(val client: HttpClient) : Downloader() {
+public class DownloaderImpl : Downloader() {
+	private val http = HttpClient.newBuilder()
+		.connectTimeout(Duration.ofSeconds(10))
+		.build()
+
+	/* YouTube occasionally returns a truncated JSON body; retrying usually gets a complete one */
+	private val maxAttempts = 3
+
 	public override fun execute(request: Request): Response? {
-		println("%s (%s) REQUEST TO %s".format(request.httpMethod(), HttpMethod(request.httpMethod()), request.url()))
+		println("%s REQUEST TO %s".format(request.httpMethod(), request.url()))
 
-		val opts = RequestOptions()
-		opts
-			.setMethod(HttpMethod(request.httpMethod()))
-			.setAbsoluteURI(request.url())
+		val builder = HttpRequest.newBuilder(URI.create(request.url()))
+
 		request.headers().forEach { header, values ->
-			opts.putHeader(header, values)
-		}
-		val payload = Buffer.buffer()
-		if (request.dataToSend() != null) {
-			payload.appendBytes(request.dataToSend())
+			/* java.net.http refuses a handful of headers outright */
+			if (header.lowercase() in listOf("connection", "expect", "range", "te")) {
+				return@forEach
+			}
+			for (value in values) {
+				builder.header(header, value)
+			}
 		}
 
-		val req = this.client.request(opts).await()
-		val res = req.send(payload).await()
-		val body = res.body().await().toString()
-		//println(body)
-		return Response(
-			res.statusCode(),
-			res.statusMessage(),
-			this.mmToMl(res.headers()),
-			body,
-			res.request().absoluteURI())
-	}
+		val bodyPublisher = if (request.dataToSend() == null)
+			HttpRequest.BodyPublishers.noBody()
+		else
+			HttpRequest.BodyPublishers.ofByteArray(request.dataToSend())
 
-	// convert vert.x MultiMap to NewPipe implementation
-	private fun mmToMl(mm: MultiMap): Map<String, List<String>> {
-		val ml = HashMap<String, List<String>>()
-		for (k in mm.names()) {
-			ml.put(k, mm.getAll(k))
+		/* Bound request duration so a hung fetch cannot stall a background refresh forever */
+		val req = builder.method(request.httpMethod(), bodyPublisher).timeout(Duration.ofSeconds(20)).build()
+
+		for (attempt in 1..this.maxAttempts) {
+			/* A refresh that has been aborted interrupts this thread; do not retry */
+			if (Thread.currentThread().isInterrupted()) {
+				return null
+			}
+
+			try {
+				val res = this.http.send(req, HttpResponse.BodyHandlers.ofString())
+				val body = res.body()
+				val headers = res.headers().map()
+				val contentType = headers.get("content-type")?.firstOrNull() ?: ""
+
+				if (res.statusCode() == 200 && contentType.contains("json") && !body.startsWith("{")) {
+					if (attempt < this.maxAttempts) {
+						println("DownloaderImpl: incomplete JSON body (${body.length} bytes) from ${request.url()}, retrying (attempt $attempt)")
+						Thread.sleep(1000L * attempt)
+						continue
+					}
+				}
+
+				/* java.net.http does not expose the status phrase */
+				return Response(res.statusCode(), "", headers, body, res.uri().toString())
+			} catch (e: Exception) {
+				if (attempt < this.maxAttempts) {
+					println("DownloaderImpl: request to ${request.url()} failed (${e.javaClass.simpleName}), retrying (attempt $attempt)")
+					Thread.sleep(1000L * attempt)
+					continue
+				}
+				throw e
+			}
 		}
-		return ml
+
+		return null
 	}
 }
