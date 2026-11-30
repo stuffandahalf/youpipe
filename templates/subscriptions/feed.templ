@@ -1,7 +1,4 @@
-<div class="feed-status card">
-  <span>All subscriptions &mdash; last updated @{feedLastUpdated}</span>
-  <a class="button" href="@{basePath}/refresh">@{templateUtility.icon("refresh", "")} Refresh</a>
-</div>
+@{templateLoader.load("subscriptions/status")}
 
 @if{failures.size() > 0}
   <div class="alert card">

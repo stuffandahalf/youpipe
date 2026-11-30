@@ -381,6 +381,14 @@ button:hover, .button:hover {
   gap: var(--space-2);
 }
 
+.refresh-progress {
+  flex: 1 1 200px;
+  height: 8px;
+  border-radius: var(--radius);
+  accent-color: var(--theme-primary);
+  background-color: var(--card-bg);
+}
+
 .subscription-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
