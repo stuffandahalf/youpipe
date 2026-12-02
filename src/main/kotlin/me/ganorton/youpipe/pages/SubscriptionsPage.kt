@@ -23,6 +23,7 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 	public override val supportHandlers: Map<String, (RoutingContext) -> Unit> = mapOf(
 		"import" to ::handleImport,
 		"refresh" to ::handleRefreshFeed,
+		"refresh-status" to ::handleRefreshStatus,
 		"export" to ::handleExport)
 
 	public override fun handle(ctx: RoutingContext) { }
@@ -40,6 +41,7 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 		ctx.data<Instant>().put("feedLastUpdated", SubscriptionManager.feedLastUpdated)
 		ctx.data<List<SubscriptionItem>>().put("failures", SubscriptionManager.feedFailures)
 		ctx.data<List<StreamInfoItem>>().put("listItems", SubscriptionManager.feed)
+		this.putRefreshData(ctx)
 	}
 
 	public fun handleImport(ctx: RoutingContext) {
@@ -56,10 +58,46 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 		this.redirect(ctx, this.basePath)
 	}
 
+	/* Kick off a background refresh. htmx clients get the progress card in place of the button;
+	   browsers without JavaScript are sent to the feed page, which embeds the same progress card. */
 	public fun handleRefreshFeed(ctx: RoutingContext) {
-		println("SubscriptionHandler::handleRefreshFeed (THIS WILL TAKE A WHILE)")
-		SubscriptionManager.retrieveFeed()
-		this.redirect(ctx, "$basePath/feed")
+		println("SubscriptionHandler::handleRefreshFeed (background task started)")
+		SubscriptionManager.startRefresh(ctx.vertx())
+
+		if (this.isFragment(ctx)) {
+			this.renderRefreshStatus(ctx)
+		} else {
+			/* Without JavaScript the browser cannot poll, so show the feed page with its status card */
+			this.redirect(ctx, "$basePath/feed")
+		}
+	}
+
+	/* Progress probe for the running background refresh. Once the refresh is done, reload the feed page. */
+	public fun handleRefreshStatus(ctx: RoutingContext) {
+		if (!this.isFragment(ctx)) {
+			this.redirect(ctx, "$basePath/feed")
+			return
+		}
+
+		if (!SubscriptionManager.isRefreshing() && SubscriptionManager.hasRefreshCompleted()) {
+			ctx.response().putHeader("HX-Refresh", "true").end()
+			return
+		}
+
+		this.renderRefreshStatus(ctx)
+	}
+
+	private fun renderRefreshStatus(ctx: RoutingContext) {
+		this.putRefreshData(ctx)
+		ctx.data<String>().put("pageTemplate", "subscriptions/status")
+	}
+
+	private fun putRefreshData(ctx: RoutingContext) {
+		ctx.data<Boolean>().put("refreshRunning", SubscriptionManager.isRefreshing())
+		ctx.data<Boolean>().put("refreshAborted", SubscriptionManager.wasRefreshAborted())
+		ctx.data<Int>().put("refreshProcessed", SubscriptionManager.refreshProcessedCount())
+		ctx.data<Int>().put("refreshTotal", SubscriptionManager.refreshTotalCount())
+		ctx.data<Instant>().put("feedLastUpdated", SubscriptionManager.feedLastUpdated)
 	}
 
 	public fun handleExport(ctx: RoutingContext) {

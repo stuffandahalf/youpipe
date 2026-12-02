@@ -1,0 +1,20 @@
+<div class="feed-status card"@if{refreshRunning && isFragment} hx-get="@{basePath}/refresh-status" hx-trigger="every 1s" hx-target="closest .feed-status" hx-swap="outerHTML"@end{}>
+  @if{refreshRunning}
+    @if{refreshAborted}
+      <span>Refresh stalled after @{refreshProcessed} of @{refreshTotal} &mdash; aborting</span>
+    @else{}
+      <span>Refreshing subscriptions &mdash; @{refreshProcessed} of @{refreshTotal}</span>
+    @end{}
+    <progress class="refresh-progress" value="@{refreshProcessed}" max="@{refreshTotal}"></progress>
+    @if{!isFragment}
+      <a class="button" href="@{basePath}/feed">@{templateUtility.icon("sync", "Reload the feed")} Reload</a>
+    @end{}
+  @else{}
+    @if{refreshAborted}
+      <span>Refresh stopped early &mdash; @{refreshProcessed} of @{refreshTotal} subscriptions fetched, last updated @{feedLastUpdated}</span>
+    @else{}
+      <span>All subscriptions &mdash; last updated @{feedLastUpdated}</span>
+    @end{}
+    <a class="button" href="@{basePath}/refresh" hx-get="@{basePath}/refresh" hx-target="closest .feed-status" hx-swap="outerHTML">@{templateUtility.icon("refresh", "")} Refresh</a>
+  @end{}
+</div>
