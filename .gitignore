@@ -1,6 +1,9 @@
 ### Vert.x ###
 .vertx/
 
+### Stream cache ###
+cache/
+
 ### Eclipse ###
 
 .metadata
