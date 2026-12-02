@@ -58,7 +58,7 @@ public class DownloaderImpl : Downloader() {
 
 				if (res.statusCode() == 200 && contentType.contains("json") && !body.startsWith("{")) {
 					if (attempt < this.maxAttempts) {
-						println("DownloaderImpl: incomplete JSON body (${body.length} bytes) from ${request.url()}, retrying (attempt $attempt)")
+						System.err.println("DownloaderImpl: incomplete JSON body (${body.length} bytes) from ${request.url()}, retrying (attempt $attempt)")
 						Thread.sleep(1000L * attempt)
 						continue
 					}
@@ -68,7 +68,7 @@ public class DownloaderImpl : Downloader() {
 				return Response(res.statusCode(), "", headers, body, res.uri().toString())
 			} catch (e: Exception) {
 				if (attempt < this.maxAttempts) {
-					println("DownloaderImpl: request to ${request.url()} failed (${e.javaClass.simpleName}), retrying (attempt $attempt)")
+					System.err.println("DownloaderImpl: request to ${request.url()} failed (${e.javaClass.simpleName}), retrying (attempt $attempt)")
 					Thread.sleep(1000L * attempt)
 					continue
 				}
