@@ -2,12 +2,9 @@
   <title>YouPipe</title>
 @end{}
 
-<section class="hero card">
-  <h1>YouPipe</h1>
-  <p>A lightweight YouTube front-end with no JavaScript required. Everything is rendered server-side and progressively enhanced with htmx.</p>
-</section>
+<h1>YouPipe</h1>
 
-<div class="quick-links">
+<section class="quick-links">
   <a class="card" href="@{linkUtility.buildUrl(baseUrl, "/subscriptions")}">
     <b>@{templateUtility.icon("rss_feed", "")} Subscriptions</b>
     <span>Browse your channels and the latest feed.</span>
@@ -24,4 +21,4 @@
     <b>@{templateUtility.icon("settings", "")} Settings</b>
     <span>Import, export and tune subscription fetching.</span>
   </a>
-</div>
+</section>

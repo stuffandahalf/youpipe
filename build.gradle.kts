@@ -64,9 +64,12 @@ tasks.withType<ShadowJar> {
     attributes(mapOf("Main-Verticle" to mainVerticleName))
   }
   mergeServiceFiles()
-  from("templates") {
-    into("templates")
-  }
+  from("templates") { into("templates") }
+  from("static") { into("static") }
+}
+
+listOf("distTar", "distZip", "installDist").forEach { name ->
+  tasks.named(name).configure { enabled = false }
 }
 
 val testWorkDir = layout.buildDirectory.dir("test-workdir")
