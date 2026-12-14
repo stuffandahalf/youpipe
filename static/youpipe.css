@@ -159,7 +159,7 @@ button:hover, .button:hover {
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: var(--space-1);
   background-color: var(--card-bg);
@@ -168,6 +168,11 @@ button:hover, .button:hover {
 }
 
 .tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 6px 14px;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.12);
@@ -255,7 +260,7 @@ button:hover, .button:hover {
   .tab {
     flex: 1 1 auto;
     text-align: center;
-    padding: 10px 14px;
+    padding: 10px 12px;
   }
 }
 
@@ -269,11 +274,21 @@ button:hover, .button:hover {
   margin-top: var(--space-2);
   background-color: var(--card-bg);
   border-radius: var(--radius);
-  padding: var(--space-1) var(--space-2);
 }
 
+/* Use explicit padding rather than margins for the summary and its content so the
+ * spacing stays identical whether the picker is collapsed or expanded. iOS Safari
+ * renders the default disclosure markers as emoji glyphs whose line box height
+ * differs between the closed and open states, which shifts the internal spacing.
+ * Pinning explicit marker glyphs keeps the summary line height constant. */
 .quality-picker summary {
+  padding: var(--space-1) var(--space-2);
   cursor: pointer;
+  list-style-type: "▸ ";
+}
+
+.quality-picker[open] summary {
+  list-style-type: "▾ ";
 }
 
 .quality-picker form {
@@ -281,7 +296,7 @@ button:hover, .button:hover {
   gap: var(--space-2);
   align-items: center;
   flex-wrap: wrap;
-  margin-top: var(--space-1);
+  padding: 0 var(--space-2) var(--space-1);
 }
 
 .search-form {
