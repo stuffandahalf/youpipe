@@ -4,15 +4,12 @@
 package me.ganorton.youpipe.pages
 
 import io.vertx.ext.web.RoutingContext
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import org.schabi.newpipe.extractor.ListExtractor
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import me.ganorton.youpipe.BasePage
+import me.ganorton.youpipe.utilities.DashManifest
 
 public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) {
 	public override val defaultTab = "related"
@@ -25,95 +22,87 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
 		super.setup(ctx)
 
 		var streamExtractor = ctx.data<StreamExtractor>()["extractor"]
-		if (streamExtractor != null) {
-			return
-		}
+        if (streamExtractor != null) {
+            return
+        }
 
-		val linkHandler = YoutubeStreamLinkHandlerFactory.getInstance()
-		streamExtractor = this.service.getStreamExtractor(linkHandler.getUrl(ctx.data<String>()["id"]))
-		streamExtractor.fetchPage()
-		streamExtractor.getDescription()
-		ctx.data<StreamExtractor>().put("extractor", streamExtractor)
-	}
+        val linkHandler = YoutubeStreamLinkHandlerFactory.getInstance()
+        streamExtractor = this.service.getStreamExtractor(linkHandler.getUrl(ctx.data<String>()["id"]))
+        streamExtractor.fetchPage()
+        streamExtractor.getDescription()
+        ctx.data<StreamExtractor>().put("extractor", streamExtractor)
+    }
 
-	public override fun handle(ctx: RoutingContext) {
-		val extractor = ctx.data<StreamExtractor>()["extractor"]
+    public override fun handle(ctx: RoutingContext) {
+        val extractor = ctx.data<StreamExtractor>()["extractor"]
 
-		val streamList = arrayOf(
-			extractor!!.getVideoStreams()
-				.map { StreamOption(it.getResolution(), true, it.getFormat()?.getMimeType() ?: "video/mp4", it.getContent()) },
-			extractor!!.getVideoOnlyStreams()
-				.filter { it.getCodec() == "vp9" }
-				.map { StreamOption(it.getResolution(), false, "video/mp4", it.getContent()) }).flatMap { it }
-		ctx.data<List<StreamOption>>().put("streamList", streamList)
+        /* YouTube serves high-quality video as separate video-only and audio-only
+         * tracks; fall back to combined streams when nothing is split. */
+        val videoOnly = extractor!!.getVideoOnlyStreams()
+        val videos = DashManifest.bestPerResolution(if (videoOnly.isNotEmpty()) videoOnly else extractor.getVideoStreams())
+        if (videos.isEmpty()) {
+            throw IllegalStateException("no playable streams for this video")
+        }
 
-		var selectedStream = streamList[0]
-		/* use ctx.queryParam (not request().getParam) so the selection survives the
-		 * reroute to the default tab, which resets the request query string */
-		val selectedStreamEncoded = ctx.queryParam("stream").getOrNull(0)
-		if (selectedStreamEncoded != null) {
-			selectedStream = Json.decodeFromString<StreamOption>(selectedStreamEncoded.replace('\'', '"'))
-		} else {
-			val quality = ctx.queryParam("q").getOrNull(0)
-			val direct = ctx.queryParam("d").getOrNull(0)?.toBoolean() ?: quality == null
-			println("quality=$quality, direct=$direct")
-			var stream: StreamOption? = null
-			if (quality != null) {
-				stream = streamList.find { it.quality == quality && it.direct == direct }
-			}
-			if (stream != null) {
-				selectedStream = stream
-			}
-		}
-		ctx.data<StreamOption>().put("selectedStream", selectedStream)
-		ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
+        val streamList = videos.map {
+            StreamOption(it.getItag(), it.getResolution() ?: "", it.getFormat()?.getSuffix()?.lowercase() ?: "")
+        }
+        ctx.data<List<StreamOption>>().put("streamList", streamList)
 
-		if (ctx.data<Boolean>()["primaryEndpoint"] != true) {
-			//ctx.data<String>().put("pageTemplate", "watch/player")
-			/*ctx.data<RouteChangeOptions>().put("urlUpdateOptions",
-				RouteChangeOptions(route="${ctx.data<String>()["basePath"]}?q=${selectedStream.quality}&d=${selectedStream.direct}", updateMethod="HX-Replace-Url"))*/
-		}
+        var selectedStream = streamList[0]
+        /* use ctx.queryParam (not request().getParam) so the selection survives the
+         * reroute to the default tab, which resets the request query string */
+        val requestedItag = ctx.queryParam("stream").getOrNull(0)?.toIntOrNull()
+        if (requestedItag != null) {
+            streamList.find { it.itag == requestedItag }?.let { selectedStream = it }
+        }
 
-		println("SELECTED STREAM = $selectedStream")
-	}
+        val video = videos.find { it.getItag() == selectedStream.itag } ?: videos[0]
+        val audio = DashManifest.bestAudio(extractor.getAudioStreams(), video)
 
-	public fun handleComments(ctx: RoutingContext) {
-		val id = ctx.pathParam("id")
-		println("VIDEO ID (COMMENTS) $id")
+        ctx.data<StreamOption>().put("selectedStream", selectedStream)
+        ctx.data<String>().put("manifestUrl", "/api/manifest?id=" + ctx.pathParam("id") + "&v=" + video.getItag())
 
-		val linkHandler = this.service.getCommentsLHFactory().fromId(id)
-		val extractor = this.service.getCommentsExtractor(linkHandler)
-		val disabled = extractor.isCommentsDisabled()
-		ctx.data<Boolean>().put("commentsDisabled", disabled)
-		if (disabled) {
-			return
-		}
-		this.paginationHandler(ctx) { ctx -> extractor as ListExtractor<InfoItem> }
-	}
+        /* direct progressive URL for browsers that cannot run Shaka. YouTube only
+         * returns combined streams for low resolutions, so fall back to the video
+         * track itself when none exist. */
+        val combined = extractor.getVideoStreams()
+        val fallbackStream = combined.find { it.getResolution() == video.getResolution() } ?: combined.firstOrNull() ?: video
+        ctx.data<String>().put("fallbackUrl", fallbackStream.getContent())
+        ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
 
-	public fun handleRelated(ctx: RoutingContext) {
-		val extractor = ctx.data<StreamExtractor>()["extractor"]
+        println("SELECTED STREAM = $selectedStream")
+    }
 
-		val related = extractor?.getRelatedItems()
-		ctx.data<List<InfoItem>>().put("listItems", related?.getItems() ?: listOf<InfoItem>())
-	}
+    public fun handleComments(ctx: RoutingContext) {
+        val id = ctx.pathParam("id")
+        println("VIDEO ID (COMMENTS) $id")
 
-	public fun handleDescription(ctx: RoutingContext) {
-		val extractor = ctx.data<StreamExtractor>()["extractor"]
-		ctx.data<String>().put("description", extractor?.getDescription()?.getContent() ?: "")
-		ctx.data<String?>().put("externalUrl", extractor?.getUrl())
-	}
+        val linkHandler = this.service.getCommentsLHFactory().fromId(id)
+        val extractor = this.service.getCommentsExtractor(linkHandler)
+        val disabled = extractor.isCommentsDisabled()
+        ctx.data<Boolean>().put("commentsDisabled", disabled)
+        if (disabled) {
+            return
+        }
+        this.paginationHandler(ctx) { ctx -> extractor as ListExtractor<InfoItem> }
+    }
 
-	@Serializable
-	public data class StreamOption private constructor(val quality: String, val direct: Boolean, val mimeType: String) {
-		public var url: String = ""
-		private set
+    public fun handleRelated(ctx: RoutingContext) {
+        val extractor = ctx.data<StreamExtractor>()["extractor"]
 
-		public constructor(quality: String, direct: Boolean, mimeType: String, url: String) : this(quality, direct, mimeType) {
-			this.url = url
-		}
+        val related = extractor?.getRelatedItems()
+        ctx.data<List<InfoItem>>().put("listItems", related?.getItems() ?: listOf<InfoItem>())
+    }
 
-		public fun toJson(): String = Json.encodeToString(this).replace('"', '\'')
-	}
+    public fun handleDescription(ctx: RoutingContext) {
+        val extractor = ctx.data<StreamExtractor>()["extractor"]
+        ctx.data<String>().put("description", extractor?.getDescription()?.getContent() ?: "")
+        ctx.data<String?>().put("externalUrl", extractor?.getUrl())
+    }
+
+    public data class StreamOption(val itag: Int, val quality: String, val format: String) {
+        /* "1080p60 (mp4)" — the container is only shown when we know it */
+        public val label: String get() = if (format.isEmpty()) quality else "$quality ($format)"
+    }
 }
-

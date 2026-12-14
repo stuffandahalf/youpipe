@@ -1,0 +1,169 @@
+// Copyright (C) 2026 Gregory Norton
+// SPDX-License-Identifier: GPL-3.0-only
+
+package me.ganorton.youpipe.utilities
+
+import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.services.youtube.ItagItem
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.Stream
+import org.schabi.newpipe.extractor.stream.StreamExtractor
+import org.schabi.newpipe.extractor.stream.VideoStream
+import java.util.Base64
+
+/*
+ * Builds a single DASH manifest (MPD) that pairs a video-only stream with an
+ * audio-only stream. YouTube serves high-quality video as separate video and
+ * audio tracks; Shaka Player merges the two AdaptationSets back together at
+ * playback time, so no server-side muxing is required.
+ *
+ * Every BaseURL points at our own proxy (/api/stream) rather than googlevideo.com
+ * directly: a browser cannot fetch cross-origin segment ranges from YouTube with
+ * fetch() (which is what Shaka uses), so we relay the range requests through the
+ * app. See MainVerticle for the proxy route.
+ */
+public object DashManifest {
+	private const val PROXY_PATH = "/api/stream"
+
+    /* Containers ranked low -> high, matching NewPipe's ListHelper: MP4 (H.264) is
+     * the most broadly decodable, then WebM (VP9), then 3GP. */
+    private val VIDEO_FORMAT_RANK = listOf(MediaFormat.v3GPP, MediaFormat.WEBM, MediaFormat.MPEG_4)
+
+    /* Audio containers that pair cleanly with each video container. Shaka muxes the
+     * two AdaptationSets in the browser, so they have to share a family. */
+    private val AUDIO_FOR_VIDEO = mapOf(
+        MediaFormat.MPEG_4 to listOf(MediaFormat.M4A),
+        MediaFormat.WEBM to listOf(MediaFormat.WEBMA_OPUS, MediaFormat.WEBMA, MediaFormat.OPUS),
+        MediaFormat.v3GPP to listOf(MediaFormat.M4A)
+    )
+
+	/* Encode a googlevideo URL into a single, query-safe path segment. */
+	public fun proxyUrl(url: String): String {
+		val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(url.toByteArray())
+        return "$PROXY_PATH?u=$encoded"
+    }
+
+    /* YouTube offers every resolution in more than one container (1080p is both
+     * itag 137 MP4 and itag 248 WebM), which shows up as duplicate entries in the
+     * quality picker. Collapse each resolution to one stream: best container first,
+     * then highest frame rate, then highest bitrate. */
+    public fun bestPerResolution(videoStreams: List<VideoStream>): List<VideoStream> {
+        val best = HashMap<String, VideoStream>()
+
+        for (stream in videoStreams) {
+            /* "1080p60" and "1080p" are the same resolution, so normalize the key */
+            val key = stream.getResolution()?.replace("p\\d+$".toRegex(), "p") ?: ""
+            val current = best[key]
+            if (current == null || compare(stream, current) > 0) {
+                best[key] = stream
+            }
+        }
+
+        return best.values.sortedWith(
+            compareByDescending<VideoStream> { it.getHeight() }
+                .thenComparing(compareByDescending<VideoStream> { it.getFps() })
+                .thenComparing(compareByDescending<VideoStream> { it.getBitrate() })
+        )
+    }
+
+    /* Higher is better. */
+    private fun compare(a: VideoStream, b: VideoStream): Int {
+        val format = formatRank(a.getFormat()) - formatRank(b.getFormat())
+        if (format != 0) return format
+
+        val fps = a.getFps() - b.getFps()
+        if (fps != 0) return fps
+
+        return a.getBitrate() - b.getBitrate()
+    }
+
+    private fun formatRank(format: MediaFormat?): Int {
+        val index = VIDEO_FORMAT_RANK.indexOf(format)
+        return if (index < 0) -1 else index
+    }
+
+    /* Pick the audio track whose container matches the chosen video so Shaka can
+     * mux them cleanly (webm video -> opus/weba audio, mp4 video -> m4a audio). */
+    public fun bestAudio(audioStreams: List<AudioStream>, video: VideoStream): AudioStream? {
+        if (audioStreams.isEmpty()) {
+            return null
+        }
+
+        val preferred = AUDIO_FOR_VIDEO[video.getFormat()] ?: listOf(MediaFormat.M4A)
+        val matches = audioStreams.filter { it.getFormat() in preferred }
+        val pool = if (matches.isNotEmpty()) matches else audioStreams
+
+        return pool.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
+    }
+
+    public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?): String {
+        val duration = extractor.getLength()
+        if (duration <= 0) {
+            return ""
+        }
+
+        val sb = StringBuilder()
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        sb.append("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" ")
+        sb.append("minBufferTime=\"PT1.5S\" profiles=\"urn:mpeg:dash:profile:isoff-main:2011\" ")
+        sb.append("type=\"static\" mediaPresentationDuration=\"PT").append(duration).append("S\">\n")
+        sb.append("  <Period>\n")
+
+        val videoItag = videoStream.getItagItem()
+        if (videoItag != null) {
+            sb.append(adaptationSet(videoStream, videoItag, true))
+        }
+
+        val audioItag = audioStream?.getItagItem()
+        if (audioStream != null && audioItag != null) {
+            sb.append(adaptationSet(audioStream, audioItag, false))
+        }
+
+        sb.append("  </Period>\n</MPD>")
+        return sb.toString()
+    }
+
+    private fun adaptationSet(stream: Stream, itag: ItagItem, isVideo: Boolean): String {
+        val mimeType = itag.getMediaFormat()?.getMimeType() ?: (if (isVideo) "video/mp4" else "audio/mp4")
+        val codec = itag.getCodec() ?: ""
+
+        val sb = StringBuilder()
+        sb.append("    <AdaptationSet id=\"").append(itag.id).append("\" ")
+        sb.append("mimeType=\"").append(mimeType).append("\" ")
+        sb.append("codecs=\"").append(codec).append("\" ")
+        sb.append("segmentAlignment=\"true\" startWithSAP=\"1\">\n")
+        sb.append("      <Representation id=\"").append(itag.id).append("\" ")
+        sb.append("mimeType=\"").append(mimeType).append("\" codecs=\"").append(codec).append("\" ")
+        sb.append("bandwidth=\"").append(bitrate(itag)).append("\" ")
+
+        if (isVideo) {
+            sb.append("width=\"").append(itag.getWidth()).append("\" ")
+            sb.append("height=\"").append(itag.getHeight()).append("\" ")
+            if (itag.getFps() > 0) {
+                sb.append("frameRate=\"").append(itag.getFps()).append("\" ")
+            }
+        } else if (itag.getSampleRate() > 0) {
+            sb.append("audioSamplingRate=\"").append(itag.getSampleRate()).append("\" ")
+        }
+
+        sb.append(">\n")
+        sb.append("        <BaseURL>").append(proxyUrl(stream.getContent())).append("</BaseURL>\n")
+
+        /* Progressive YouTube streams keep the index (moov) box near the start, so a
+         * SegmentBase lets Shaka range-request just the media instead of the whole file. */
+        if (itag.getInitStart() >= 0 && itag.getIndexEnd() >= 0) {
+            sb.append("        <SegmentBase indexRange=\"").append(itag.getIndexStart()).append("-").append(itag.getIndexEnd()).append("\">\n")
+            sb.append("          <Initialization range=\"").append(itag.getInitStart()).append("-").append(itag.getInitEnd()).append("\"/>\n")
+            sb.append("        </SegmentBase>\n")
+        }
+
+        sb.append("      </Representation>\n")
+        sb.append("    </AdaptationSet>\n")
+        return sb.toString()
+    }
+
+    private fun bitrate(itag: ItagItem): Int {
+        val b = itag.getBitrate()
+        return if (b > 0) b else 1_000_000
+    }
+}
