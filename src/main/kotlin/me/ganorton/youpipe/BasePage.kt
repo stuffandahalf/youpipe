@@ -46,6 +46,21 @@ public abstract class BasePage(public val basePath: String, public val templateB
 				ctx.reroute("/error")
 			}
 		}
+		for ((supportName, supportHandler) in this.supportHandlers) {
+			router.route("${this.basePath}/$supportName").handler { ctx ->
+				/* Don't need to push url for support endpoints */
+				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null))
+
+				try {
+					setup(ctx)
+					supportHandler(ctx)
+				} catch (e: Exception) {
+					ctx.data<Exception>().put("exception", e)
+					ctx.reroute("/error")
+				}
+			}
+		}
+
 		if (this.tabs.size > 0) {
 			router.route("${this.basePath}/:tab").handler { ctx ->
 				try {
@@ -76,23 +91,6 @@ public abstract class BasePage(public val basePath: String, public val templateB
 			}
 		}
 
-		for ((supportName, supportHandler) in this.supportHandlers) {
-			router.route("${this.basePath}/$supportName").handler { ctx ->
-				/* Don't need to push url for support endpoints */
-				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null))
-
-				try {
-					setup(ctx)
-					supportHandler(ctx)
-					if (!ctx.response().ended()) {
-						ctx.next()
-					}
-				} catch (e: Exception) {
-					ctx.data<Exception>().put("exception", e)
-					ctx.reroute("/error")
-				}
-			}
-		}
 		return this
 	}
 
