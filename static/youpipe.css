@@ -277,18 +277,30 @@ button:hover, .button:hover {
 }
 
 /* Use explicit padding rather than margins for the summary and its content so the
- * spacing stays identical whether the picker is collapsed or expanded. iOS Safari
- * renders the default disclosure markers as emoji glyphs whose line box height
- * differs between the closed and open states, which shifts the internal spacing.
- * Pinning explicit marker glyphs keeps the summary line height constant. */
+ * spacing stays identical whether the picker is collapsed or expanded. The native
+ * disclosure marker is replaced with a fixed-width rotating chevron: swapping the
+ * default closed/open glyphs changes the marker width and nudges the label text. */
 .quality-picker summary {
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
-  list-style-type: "▸ ";
+  list-style: none;
 }
 
-.quality-picker[open] summary {
-  list-style-type: "▾ ";
+.quality-picker summary::-webkit-details-marker {
+  display: none;
+}
+
+.quality-picker summary::before {
+  content: "▸";
+  display: inline-block;
+  width: var(--space-1);
+  margin-right: var(--space-1);
+  text-align: center;
+  transition: transform 0.15s ease;
+}
+
+.quality-picker[open] summary::before {
+  transform: rotate(90deg);
 }
 
 .quality-picker form {
