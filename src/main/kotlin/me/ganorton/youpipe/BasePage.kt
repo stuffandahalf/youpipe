@@ -46,8 +46,6 @@ public abstract class BasePage(public val basePath: String, public val templateB
 				ctx.reroute("/error")
 			}
 		}
-		/* support endpoints are registered before the tabs so a path like
-		   /watch/:id/stream is not swallowed by the /watch/:id/:tab route */
 		for ((supportName, supportHandler) in this.supportHandlers) {
 			router.route("${this.basePath}/$supportName").handler { ctx ->
 				/* Don't need to push url for support endpoints */
@@ -55,7 +53,6 @@ public abstract class BasePage(public val basePath: String, public val templateB
 
 				try {
 					setup(ctx)
-					/* support handlers are terminal: they must end the response themselves */
 					supportHandler(ctx)
 				} catch (e: Exception) {
 					ctx.data<Exception>().put("exception", e)

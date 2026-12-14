@@ -33,7 +33,7 @@
       const idx = indexOfCluster(buf, at);
       if (idx < 0) break;
       const sn = ebmlLen(buf, idx + 4);
-      if (sn > 4) { at = idx + 4; continue; } /* clusters never use >4-byte sizes */
+      if (sn > 4) { at = idx + 4; continue; }
       let size = buf[idx + 4] & ((1 << (8 - sn)) - 1);
       for (let i = 1; i < sn; i++) size = size * 256 + buf[idx + 4 + i];
       const body = idx + 4 + sn;
@@ -41,15 +41,15 @@
       const cn = ebmlLen(buf, body);
       let cid = 0;
       for (let i = 0; i < cn; i++) cid = cid * 256 + buf[body + i];
-      if (cid !== 0xe7) { at = idx + 4; continue; } /* must start with timecode */
-      const sm = ebmlLen(buf, body + cn);          /* size-marker length of the TC element */
+      if (cid !== 0xe7) { at = idx + 4; continue; }
+      const sm = ebmlLen(buf, body + cn);
       let tsz = buf[body + cn] & ((1 << (8 - sm)) - 1);
       for (let i = 1; i < sm; i++) tsz = tsz * 256 + buf[body + cn + i];
       if (tsz > 4 || body + cn + sm + tsz > buf.length) { at = idx + 4; continue; }
       let tc = 0;
       for (let i = 0; i < tsz; i++) tc = tc * 256 + buf[body + cn + sm + i];
       out.push({ offset: idx, tc: tc });
-      at = body + size; /* clusters are contiguous: jump to the next one */
+      at = body + size;
     }
     return out;
   }
@@ -101,7 +101,7 @@
       let objectUrl = null;
       let vBuf = null, aBuf = null;
 
-      /* stop every timer and in-flight fetch this element started */
+
       function teardown() {
         if (janitorTimer) { clearInterval(janitorTimer); janitorTimer = null; }
         if (coverInterval) { clearInterval(coverInterval); coverInterval = null; }
@@ -150,7 +150,7 @@
                   sb.remove(0, cutoff);
                   sb.addEventListener("updateend", () => { held = false; flush(); }, { once: true });
                   return;
-                } catch (_e) { /* remove raced an update */ }
+                } catch (_e) {  }
               }
               setTimeout(() => { held = false; flush(); }, 1000);
               return;
@@ -229,7 +229,7 @@
             }
             if (chosen) return from + chosen.offset;
           } catch (e) {
-            if (myController.signal.aborted) return 0; /* superseded restart */
+            if (myController.signal.aborted) return 0;
           } finally {
             clearTimeout(timer);
           }
@@ -259,7 +259,7 @@
           try {
             const header = await ensureHeader(track, myController);
             appender.push(header);
-          } catch (e) { return; /* aborted */ }
+          } catch (e) { return;  }
         }
 
         /* googlevideo occasionally throttles a fresh Range request: retry a
@@ -284,7 +284,7 @@
           try {
             chunk = await reader.read();
           } catch (e) {
-            return; /* aborted */
+            return;
           }
           if (chunk.done) break;
           progressed = true;
@@ -299,7 +299,7 @@
               appender.flush();
               await new Promise((resolve) => setTimeout(resolve, 50));
             }
-            /* a superseded run must never append into the successor's buffer */
+
             if (controller !== myController || fellBack) return;
             appender.push(chunk.value.subarray(off, Math.min(off + 262144, chunk.value.length)));
           }
@@ -312,18 +312,18 @@
         let lo = -Infinity, hi = Infinity;
         let anyTrack = false;
         for (const sb of [vBuf, aBuf]) {
-          if (!sb) continue; /* single-track streams have no audio buffer */
+          if (!sb) continue;
           if (!sb.buffered.length) return null;
           anyTrack = true;
           const i = sb.buffered.length - 1;
           lo = Math.max(lo, sb.buffered.start(i));
           hi = Math.min(hi, sb.buffered.end(i));
         }
-        /* no buffers yet (or all tracks pruned): nothing is playable */
+
         return anyTrack && lo <= hi ? [lo, hi] : null;
       }
 
-      /* true when every track has a buffered range containing target */
+
       function covered(target) {
         const o = playableOverlap();
         return !!o && target >= o[0] && target <= o[1];
@@ -370,14 +370,14 @@
         }
         if (duration > 0) mediaSource.duration = duration;
 
-        /* keep quota usage bounded by pruning behind the playhead */
+
         janitorTimer = setInterval(() => {
           if (fellBack || controller !== myController) return;
           const cutoff = video.currentTime - 8;
           [vBuf, aBuf].forEach((sb) => {
             if (!sb || sb.updating || !sb.buffered.length) return;
             if (sb.buffered.start(0) < cutoff) {
-              try { sb.remove(0, cutoff); } catch (e) { /* racing update */ }
+              try { sb.remove(0, cutoff); } catch (e) {  }
             }
           });
         }, 3000);
@@ -390,7 +390,7 @@
           while (Date.now() < deadline && controller === myController && !fellBack) {
             const o = playableOverlap();
             if (o && o[1] >= startSec) {
-              /* nearest keyframe when the cluster boundary lands past the target */
+
               try { video.currentTime = Math.max(startSec, o[0]); } catch (e) {}
               break;
             }
@@ -417,7 +417,7 @@
         const o = playableOverlap();
         if (!o) return;
         const want = Math.min(Math.max(desiredSec, o[0]), o[1]);
-        try { video.currentTime = want; } catch (e) { /* not seekable yet */ }
+        try { video.currentTime = want; } catch (e) {  }
       }
 
       function ensureCovered(target) {
@@ -434,7 +434,7 @@
       video.addEventListener("seeking", () => {
         if (fellBack || restarting) return;
         const o = playableOverlap();
-        /* a reset to 0 while data sits further in is the reload quirk, not a seek */
+
         if (video.currentTime === 0 && o && o[0] > 1) return;
         desiredSec = Math.floor(video.currentTime);
         ensureCovered(desiredSec);
@@ -442,12 +442,12 @@
 
       coverInterval = setInterval(() => {
         if (fellBack || restarting) return;
-        if (covered(video.currentTime)) { status.textContent = ""; return; } /* playhead is on data: let it run */
+        if (covered(video.currentTime)) { status.textContent = ""; return; }
         if (!covered(desiredSec)) { ensureCovered(desiredSec); return; }
-        alignPlayhead();                          /* parked at 0 while data covers the target */
+        alignPlayhead();
       }, 1000);
 
-      /* if nothing ever arrives (YouTube throttling, expired signature), fall back */
+
       fallbackTimeout = setTimeout(() => {
         if (!fellBack && !progressed) nativeFallback("no track delivered data");
       }, 12000);

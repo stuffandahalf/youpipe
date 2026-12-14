@@ -65,7 +65,6 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 		streamExtractor = this.service.getStreamExtractor(linkHandler.getUrl(videoId))
 		streamExtractor.fetchPage()
 		streamExtractor.getDescription()
-		/* bound the cache: evict the stalest entry before adding a new one */
 		if (extractorCache.size >= maxCachedExtractors) {
 			val oldest = extractorCache.entries.minByOrNull { it.value.fetchedAt }
 			if (oldest != null) extractorCache.remove(oldest.key)
@@ -81,15 +80,11 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 			extractor!!.getVideoStreams()
 				.map { StreamOption(it.getResolution(), true, it.getFormat()?.getMimeType() ?: "video/mp4", it.getContent(), it.getItag(), 0, it.getCodec()) },
 			extractor!!.getVideoOnlyStreams()
-                /* the player feeds raw WebM tracks into two SourceBuffers; MP4-only
-                   streams would need remuxing before MSE append, so they are not offered */
                 .filter { isWebmCodec(it.getCodec()) }
 				.map { StreamOption(it.getResolution(), false, "video/webm", it.getContent(), it.getItag(), pickAudio(extractor, it.getCodec())?.getItag() ?: 0, it.getCodec()) }).flatMap { it }
 		ctx.data<List<StreamOption>>().put("streamList", streamList)
 
 		var selectedStream = streamList[0]
-		/* use ctx.queryParams(), not request().getParam(): the tab reroute drops the raw
-		   request query, but Vert.x preserves the parsed params on the context */
 		val selectedStreamEncoded = ctx.queryParams()["stream"]
 		if (selectedStreamEncoded != null) {
 			try {
@@ -111,7 +106,6 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 		}
 		ctx.data<StreamOption>().put("selectedStream", selectedStream)
 		ctx.data<Long>().put("duration", extractor.getLength())
-		/* the best combined stream: what browsers without MSE (and non-JS clients) play */
 		ctx.data<String>().put("fallbackUrl", streamList.filter { it.direct }.maxByOrNull { it.quality }?.url ?: "")
 		ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
 
@@ -135,11 +129,10 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 				.maxByOrNull { it.getBitrate() ?: 0 }
 		else
 			extractor.getAudioStreams()
-				.filter { it.getCodec() == "m4a" || it.getCodec() == "aac" } /* AAC keeps the muxed MP4 broadly playable */
+				.filter { it.getCodec() == "m4a" || it.getCodec() == "aac" }
 				.maxByOrNull { it.getBitrate() ?: 0 }
 		?: extractor.getAudioStreams().maxByOrNull { it.getBitrate() ?: 0 }
 
-	/* googlevideo dislikes bare tool user agents */
 	private val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 
 	/* pure-JS playback path: pipe one raw googlevideo track through the server so
@@ -230,7 +223,8 @@ public class StreamPage(basePath: String, vertx: Vertx) : BasePage("$basePath/:i
 					.map { it.getManifestUrl() }
                     .filterNotNull()
                     .firstOrNull() ?: ""
-			} catch (e: Exception) { /* this service version has no manifest */ }
+			} catch (e: Exception) {
+			}
 		}
 		ctx.response().end(Json.encodeToString(StreamsInfo(extractor.getId(), extractor.getLength(), infos, manifest)))
 	}
