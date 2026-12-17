@@ -58,9 +58,11 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         }
 
         val video = videos.find { it.getItag() == selectedStream.itag } ?: videos[0]
-        val audio = DashManifest.bestAudio(extractor.getAudioStreams(), video)
 
         ctx.data<StreamOption>().put("selectedStream", selectedStream)
+
+        /* ApiPage pairs the video track with the best matching audio track and serves
+         * the MPD, so the player only needs this URL. */
         ctx.data<String>().put("manifestUrl", "/api/manifest?id=" + ctx.pathParam("id") + "&v=" + video.getItag())
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only

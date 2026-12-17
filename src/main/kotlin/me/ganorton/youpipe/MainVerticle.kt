@@ -5,7 +5,6 @@ package me.ganorton.youpipe
 
 import io.vertx.core.Future
 import io.vertx.core.VerticleBase
-import io.vertx.core.buffer.Buffer
 import io.vertx.core.http.HttpServer
 import io.vertx.ext.web.Router
 import io.vertx.ext.web.handler.BodyHandler
@@ -13,8 +12,7 @@ import io.vertx.ext.web.handler.SessionHandler
 import io.vertx.ext.web.handler.StaticHandler
 import io.vertx.ext.web.sstore.SessionStore
 import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.services.youtube.YoutubeService
-import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
+import me.ganorton.youpipe.controllers.ApiController
 import me.ganorton.youpipe.pages.ChannelPage
 import me.ganorton.youpipe.pages.ErrorPage
 import me.ganorton.youpipe.pages.PlaylistPage
@@ -25,13 +23,6 @@ import me.ganorton.youpipe.pages.SubscriptionsPage
 import me.ganorton.youpipe.utilities.LinkUtility
 import me.ganorton.youpipe.utilities.TemplateLoaderFactory
 import me.ganorton.youpipe.utilities.TemplateUtility
-import me.ganorton.youpipe.utilities.DashManifest
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
-import java.util.Base64
 
 class MainVerticle : VerticleBase() {
 	override fun start() : Future<*> {
@@ -90,81 +81,8 @@ class MainVerticle : VerticleBase() {
 			ctx.next()
 		}
 
-		/* hybrid playback: a DASH manifest pairs the split video/audio tracks, and
-         * the proxy relays range requests so Shaka never touches googlevideo.com
-         * directly (which a browser cannot fetch cross-origin). */
-		val ytService = YoutubeService(0)
-		val proxyClient = HttpClient.newBuilder()
-			.connectTimeout(Duration.ofSeconds(10))
-			.build()
-
-		router.get("/api/manifest").handler { ctx ->
-			val id = ctx.queryParam("id").getOrNull(0) ?: ""
-            if (id.isEmpty()) {
-                ctx.response().setStatusCode(400).end("missing id")
-                return@handler
-            }
-
-            try {
-                val linkHandler = YoutubeStreamLinkHandlerFactory.getInstance().fromId(id)
-                val extractor = ytService.getStreamExtractor(linkHandler)
-                extractor.fetchPage()
-
-                val videoOnly = extractor.getVideoOnlyStreams()
-                val videos = DashManifest.bestPerResolution(if (videoOnly.isNotEmpty()) videoOnly else extractor.getVideoStreams())
-                if (videos.isEmpty()) {
-                    ctx.response().setStatusCode(404).end("no playable streams")
-                    return@handler
-                }
-
-                val requestedItag = ctx.queryParam("v").getOrNull(0)?.toIntOrNull()
-                val video = videos.find { it.getItag() == requestedItag } ?: videos[0]
-                val audio = DashManifest.bestAudio(extractor.getAudioStreams(), video)
-
-                ctx.response().putHeader("Content-Type", "application/dash+xml")
-                ctx.response().end(DashManifest.build(extractor, video, audio))
-            } catch (e: Exception) {
-                System.err.println("manifest build failed: ${e}")
-                ctx.response().setStatusCode(500).end(e.toString())
-            }
-        }
-
-		router.get("/api/stream").handler { ctx ->
-			val encoded = ctx.queryParam("u").getOrNull(0)
-            if (encoded == null) {
-                ctx.response().setStatusCode(400).end("missing url")
-                return@handler
-            }
-
-            val url = String(Base64.getUrlDecoder().decode(encoded))
-            val host = URI(url).host ?: ""
-            if (!host.contains("googlevideo") && !host.contains("youtube")) {
-                ctx.response().setStatusCode(403).end("proxy only allows youtube media hosts")
-                return@handler
-            }
-
-            try {
-                val builder = HttpRequest.newBuilder(URI(url))
-                    .timeout(Duration.ofSeconds(20))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
-
-                val range = ctx.request().getHeader("Range")
-                if (range != null) builder.header("Range", range)
-
-                val res = proxyClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofByteArray())
-
-                ctx.response().setStatusCode(res.statusCode())
-                ctx.response().putHeader("Access-Control-Allow-Origin", "*")
-                res.headers().firstValue("Content-Type").ifPresent { ct -> ctx.response().putHeader("Content-Type", ct) }
-                res.headers().firstValue("Content-Range").ifPresent { cr -> ctx.response().putHeader("Content-Range", cr) }
-                ctx.response().end(Buffer.buffer(res.body()))
-            } catch (e: Exception) {
-                System.err.println("proxy fetch failed: ${e}")
-                ctx.response().setStatusCode(502).end(e.toString())
-            }
-        }
-
 		/* handlers */
+		val apiController = ApiController("/api").attachTo(router)
 		val channelPage = ChannelPage("/channel").attachTo(router)
 		val playlistPage = PlaylistPage("/playlist").attachTo(router)
 		val searchPage = SearchPage("/search").attachTo(router)
@@ -178,6 +96,10 @@ class MainVerticle : VerticleBase() {
 		/* template handler */
 		router.route("/*")
 			.handler { ctx ->
+				/* a handler that already answered (e.g. ApiController's 404 for /api) needs
+				 * no decoration and must not fall through to the renderers */
+				if (ctx.response().ended()) return@handler
+
 				/* set browser url to current request url unless handler set otherwise */
 				val opts = ctx.data<RouteChangeOptions>()["urlUpdateOptions"]
 				if (opts?.updateMethod != null) {

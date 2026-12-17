@@ -1,6 +1,10 @@
-// Hybrid split-stream playback: Shaka merges the video-only and audio-only
-// tracks described by our /api/manifest DASH manifest. Falls back to a direct
-// progressive URL when Shaka is unavailable or the manifest fails to load.
+/* Hybrid split-stream playback. /api/manifest describes the video-only and audio-only
+ * tracks, Shaka merges them in the browser, and every segment is fetched through
+ * /api/stream because a browser cannot range-request googlevideo.com cross-origin.
+ * Falls back to a direct progressive URL when Shaka is unavailable or the manifest
+ * fails to load. */
+
+let player = null;
 
 function initPlayer() {
   const container = document.getElementById("player-container");
@@ -9,25 +13,29 @@ function initPlayer() {
   const videoEl = document.getElementById("player");
   const manifest = container.dataset.manifest;
   const fallback = container.dataset.fallback;
+  if (!videoEl) return;
 
-  if (!videoEl || !manifest) {
-    if (videoEl && fallback) videoEl.src = fallback;
+  if (!window.shaka || !shaka.Player.isBrowserSupported() || !manifest) {
+    if (fallback) videoEl.src = fallback;
     return;
   }
 
-  if (window.shaka && shaka.Player.isBrowserSupported()) {
-    shaka.polyfill.installAll();
-    const player = new shaka.Player(videoEl);
-    player.addEventListener("error", function (err) {
-      console.error("Shaka error:", err);
-    });
-    player.load(manifest).catch(function (err) {
-      console.error("Failed to load manifest:", err);
-      if (fallback) videoEl.src = fallback;
-    });
-  } else if (fallback) {
-    videoEl.src = fallback;
-  }
+  /* a quality change or tab swap re-renders the player, so retire the old instance */
+  if (player) player.destroy();
+
+  shaka.polyfill.installAll();
+  player = new shaka.Player(videoEl);
+
+  player.addEventListener("error", function (err) {
+    console.error("Shaka error:", err);
+  });
+
+  player.load(manifest).catch(function (err) {
+    console.error("Failed to load manifest:", err);
+    player.destroy();
+    player = null;
+    if (fallback) videoEl.src = fallback;
+  });
 }
 
 document.addEventListener("DOMContentLoaded", initPlayer);
