@@ -10,6 +10,7 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLi
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
+import me.ganorton.youpipe.utilities.LinkUtility
 
 public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) {
 	public override val defaultTab = "related"
@@ -61,9 +62,8 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
 
         ctx.data<StreamOption>().put("selectedStream", selectedStream)
 
-        /* ApiPage pairs the video track with the best matching audio track and serves
-         * the MPD, so the player only needs this URL. */
-        ctx.data<String>().put("manifestUrl", "/api/manifest?id=" + ctx.pathParam("id") + "&v=" + video.getItag())
+        val manifestUrl = LinkUtility.buildUrl(ctx.data<String>()["baseUrl"] ?: "", "/api/manifest")
+        ctx.data<String>().put("manifestUrl", "$manifestUrl?id=${ctx.pathParam("id")}&v=${video.getItag()}")
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only
          * returns combined streams for low resolutions, so fall back to the video

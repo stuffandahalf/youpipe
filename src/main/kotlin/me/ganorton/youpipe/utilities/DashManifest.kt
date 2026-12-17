@@ -20,7 +20,8 @@ import java.util.Base64
  * Every BaseURL points at our own proxy (/api/stream) rather than googlevideo.com
  * directly: a browser cannot fetch cross-origin segment ranges from YouTube with
  * fetch() (which is what Shaka uses), so we relay the range requests through the
- * app. See MainVerticle for the proxy route.
+ * app. See ApiController for the proxy route; the paths are prefixed with the base
+ * URL so the manifest stays valid behind a reverse proxy.
  */
 public object DashManifest {
 	private const val PROXY_PATH = "/api/stream"
@@ -37,13 +38,12 @@ public object DashManifest {
         MediaFormat.v3GPP to listOf(MediaFormat.M4A)
     )
 
-	/* Encode a googlevideo URL into a single, query-safe path segment. The origin is
-	 * baked into the BaseURL because Shaka resolves relative segment URLs against the
-	 * manifest's own URI, and we hand it the manifest as a blob: URL, which its URL
-	 * parser cannot turn into an origin. */
-	public fun proxyUrl(url: String, origin: String): String {
+	/* Encode a googlevideo URL into a single, query-safe path segment. The app's base
+	 * URL (the path the app is mounted under when behind a reverse proxy) is prepended
+	 * so the manifest works whether the app is served directly or under a preset path. */
+	public fun proxyUrl(url: String, baseUrl: String): String {
 		val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(url.toByteArray())
-        return "${origin.trimEnd('/')}$PROXY_PATH?u=$encoded"
+        return "${LinkUtility.buildUrl(baseUrl, PROXY_PATH)}?u=$encoded"
     }
 
     /* YouTube offers every resolution in more than one container (1080p is both
@@ -99,7 +99,7 @@ public object DashManifest {
         return pool.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
     }
 
-    public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?, origin: String): String {
+    public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?, baseUrl: String): String {
         val duration = extractor.getLength()
         if (duration <= 0) {
             return ""
@@ -114,19 +114,19 @@ public object DashManifest {
 
         val videoItag = videoStream.getItagItem()
         if (videoItag != null) {
-            sb.append(adaptationSet(videoStream, videoItag, true, origin))
+            sb.append(adaptationSet(videoStream, videoItag, true, baseUrl))
         }
 
         val audioItag = audioStream?.getItagItem()
         if (audioStream != null && audioItag != null) {
-            sb.append(adaptationSet(audioStream, audioItag, false, origin))
+            sb.append(adaptationSet(audioStream, audioItag, false, baseUrl))
         }
 
         sb.append("  </Period>\n</MPD>")
         return sb.toString()
     }
 
-    private fun adaptationSet(stream: Stream, itag: ItagItem, isVideo: Boolean, origin: String): String {
+    private fun adaptationSet(stream: Stream, itag: ItagItem, isVideo: Boolean, baseUrl: String): String {
         val mimeType = itag.getMediaFormat()?.getMimeType() ?: (if (isVideo) "video/mp4" else "audio/mp4")
         val codec = itag.getCodec() ?: ""
 
@@ -150,7 +150,7 @@ public object DashManifest {
         }
 
         sb.append(">\n")
-        sb.append("        <BaseURL>").append(proxyUrl(stream.getContent(), origin)).append("</BaseURL>\n")
+        sb.append("        <BaseURL>").append(proxyUrl(stream.getContent(), baseUrl)).append("</BaseURL>\n")
 
         /* Progressive YouTube streams keep the index (moov) box near the start, so a
          * SegmentBase lets Shaka range-request just the media instead of the whole file. */

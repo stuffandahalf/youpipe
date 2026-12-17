@@ -9,6 +9,7 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeService
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
+import me.ganorton.youpipe.utilities.LinkUtility
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -71,7 +72,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             val audio = DashManifest.bestAudio(extractor.getAudioStreams(), video)
 
             ctx.response().putHeader("Content-Type", "application/dash+xml")
-            ctx.response().end(DashManifest.build(extractor, video, audio, origin(ctx)))
+            ctx.response().end(DashManifest.build(extractor, video, audio, LinkUtility.baseUrl(ctx.request())))
         } catch (e: Exception) {
             System.err.println("manifest build failed: ${e}")
             ctx.response().setStatusCode(500).end(e.toString())
@@ -111,13 +112,5 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             System.err.println("proxy fetch failed: ${e}")
             ctx.response().setStatusCode(502).end(e.toString())
         }
-    }
-
-    /* Segment URLs are absolute so Shaka never has to resolve them against a base. */
-    private fun origin(ctx: RoutingContext): String {
-        val request = ctx.request()
-        val authority = request.authority()?.toString() ?: ""
-        val prefix = ctx.data<String>()["baseUrl"] ?: ""
-        return if (authority.isEmpty()) prefix else "${request.scheme()}://$authority$prefix"
     }
 }
