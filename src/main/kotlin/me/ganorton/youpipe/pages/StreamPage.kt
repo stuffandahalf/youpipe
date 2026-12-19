@@ -62,8 +62,48 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
 
         ctx.data<StreamOption>().put("selectedStream", selectedStream)
 
-        val manifestUrl = LinkUtility.buildUrl(ctx.data<String>()["baseUrl"] ?: "", "/api/manifest")
-        ctx.data<String>().put("manifestUrl", "$manifestUrl?id=${ctx.pathParam("id")}&v=${video.getItag()}")
+        val baseUrl = ctx.data<String>()["baseUrl"] ?: ""
+
+        /* Audio tracks: YouTube serves each language track at several bitrates, so
+         * collapse them to one entry per track (highest bitrate) for the dropdown. */
+        val audioStreams = extractor.getAudioStreams()
+        val audioList = audioStreams
+            .groupBy { it.getAudioTrackId() ?: it.getAudioLocale()?.toString() ?: "unknown" }
+            .values
+            .map { it.maxByOrNull { st -> maxOf(st.getBitrate(), st.getAverageBitrate()) }!! }
+            .map {
+                AudioOption(
+                    it.getItag(),
+                    it.getAudioLocale()?.getDisplayName() ?: it.getAudioTrackId() ?: "Unknown",
+                    it.getAudioTrackType()?.name ?: "")
+            }
+        ctx.data<List<AudioOption>>().put("audioList", audioList)
+
+        val requestedAudioItag = ctx.queryParam("audio").getOrNull(0)?.toIntOrNull()
+        val selectedAudio = if (requestedAudioItag != null)
+            audioStreams.find { it.getItag() == requestedAudioItag }
+                ?: (DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull())
+        else
+            DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull()
+        ctx.data<Int>().put("selectedAudioItag", selectedAudio?.getItag() ?: 0)
+
+        val audioSuffix = if (selectedAudio != null) "&a=${selectedAudio.getItag()}" else ""
+
+        val manifestUrl = LinkUtility.buildUrl(baseUrl, "/api/manifest")
+        ctx.data<String>().put("manifestUrl", "$manifestUrl?id=${ctx.pathParam("id")}&v=${video.getItag()}$audioSuffix")
+
+        /* no-JS fallback: ffmpeg merges a VP9 video + Opus audio into a streamable WebM
+         * that a plain <video> can play without MSE (fragmented MP4 cannot). Fall back
+         * to the Shaka selection when no WebM pair exists. */
+        val webmVideos = DashManifest.bestPerResolution(
+            videoOnly.filter { it.getCodec()?.lowercase() in listOf("vp9", "vp8") })
+        val muxVideo = webmVideos.firstOrNull() ?: video
+        val opusAudio = extractor.getAudioStreams()
+            .filter { it.getCodec()?.lowercase() in listOf("opus", "vorbis") }
+            .maxByOrNull { it.getBitrate() ?: 0 }
+        val muxAudio = opusAudio ?: selectedAudio
+        val muxUrl = LinkUtility.buildUrl(baseUrl, "/api/mux")
+        ctx.data<String>().put("muxUrl", "$muxUrl?id=${ctx.pathParam("id")}&v=${muxVideo.getItag()}${if (muxAudio != null) "&a=${muxAudio.getItag()}" else ""}")
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only
          * returns combined streams for low resolutions, so fall back to the video
@@ -106,5 +146,10 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
     public data class StreamOption(val itag: Int, val quality: String, val format: String) {
         /* "1080p60 (mp4)" — the container is only shown when we know it */
         public val label: String get() = if (format.isEmpty()) quality else "$quality ($format)"
+    }
+
+    /* One entry per audio track/language; the type (e.g. DUBBED) is shown when known. */
+    public data class AudioOption(val itag: Int, val language: String, val type: String) {
+        public val label: String get() = if (type.isEmpty()) language else "$language ($type)"
     }
 }
