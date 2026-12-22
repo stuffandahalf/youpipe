@@ -13,6 +13,7 @@ import org.schabi.newpipe.local.subscription.workers.SubscriptionItem
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.managers.SettingsManager
 import me.ganorton.youpipe.managers.SubscriptionManager
+import me.ganorton.youpipe.utilities.RoutingUtil
 
 public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : BasePage(basePath) {
 	public override val defaultTab = "list"
@@ -55,7 +56,7 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 			}
 
 		SubscriptionManager.updateData(SubscriptionManager.ImportStrategy.valueOf(importStrategy), importedContents)
-		this.redirect(ctx, this.basePath)
+		RoutingUtil.redirect(ctx, this.basePath)
 	}
 
 	/* Kick off a background refresh. htmx clients get the progress card in place of the button;
@@ -68,14 +69,14 @@ public class SubscriptionsPage(basePath: String, subscriptionsPath: String) : Ba
 			this.renderRefreshStatus(ctx)
 		} else {
 			/* Without JavaScript the browser cannot poll, so show the feed page with its status card */
-			this.redirect(ctx, "$basePath/feed")
+			RoutingUtil.redirect(ctx, "$basePath/feed")
 		}
 	}
 
 	/* Progress probe for the running background refresh. Once the refresh is done, reload the feed page. */
 	public fun handleRefreshStatus(ctx: RoutingContext) {
 		if (!this.isFragment(ctx)) {
-			this.redirect(ctx, "$basePath/feed")
+			RoutingUtil.redirect(ctx, "$basePath/feed")
 			return
 		}
 
