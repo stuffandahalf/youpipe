@@ -84,7 +84,10 @@ public abstract class BasePage(public val basePath: String, public val templateB
 				try {
 					setup(ctx)
 					supportHandler(ctx)
-					if (!ctx.response().ended()) {
+					/* streaming handlers (/api/stream, /api/mux) pump the response from a
+					 * background thread and never end it synchronously; falling through here
+					 * would hit the static handler and clobber the live stream with a 404 */
+					if (!ctx.response().ended() && !ctx.response().isChunked()) {
 						ctx.next()
 					}
 				} catch (e: Exception) {

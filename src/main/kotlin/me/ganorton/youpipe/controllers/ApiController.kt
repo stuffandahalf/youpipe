@@ -120,6 +120,11 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         val range = ctx.request().getHeader("Range")
         if (range != null) builder.header("Range", range)
 
+        /* Claim the response before handing it to the pump thread: BasePage only lets a
+         * support handler fall through to the renderers when the response is neither
+         * ended nor chunked, and an unclaimed stream gets 404'd by the static handler. */
+        ctx.response().setChunked(true)
+
         /* Run the (blocking) upstream fetch on a daemon thread so the Vert.x event loop is
          * never held hostage by a slow googlevideo answer, and stream the body straight
          * through instead of buffering it: Shaka asks for segment ranges, and a large or
