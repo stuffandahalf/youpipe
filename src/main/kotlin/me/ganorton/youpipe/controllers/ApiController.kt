@@ -7,8 +7,6 @@ import io.vertx.core.buffer.Buffer
 import io.vertx.ext.web.RoutingContext
 import org.schabi.newpipe.extractor.services.youtube.YoutubeService
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
-import org.schabi.newpipe.extractor.stream.AudioStream
-import org.schabi.newpipe.extractor.stream.VideoStream
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
 import me.ganorton.youpipe.utilities.LinkUtility
@@ -150,15 +148,6 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         worker.start()
     }
 
-    /* Pick the container ffmpeg can copy the given tracks into without transcoding.
-     * WebM only accepts VP8/VP9 + opus/vorbis; anything else (H.264/AAC, or a codec
-     * mismatch) goes into MP4. */
-    private fun containerFor(video: VideoStream, audio: AudioStream?): String {
-        val webmVideo = video.getCodec()?.lowercase() in listOf("vp9", "vp8")
-        val webmAudio = audio == null || audio.getCodec()?.lowercase() in listOf("opus", "vorbis")
-        return if (webmVideo && webmAudio) "webm" else "mp4"
-    }
-
     /* No-JS playback: merge the selected video-only and audio-only tracks into a single
      * non-seekable stream with ffmpeg and pipe it to the browser. No Content-Length or
      * Accept-Ranges is sent, so the <video> element plays the live pipe with seeking
@@ -190,7 +179,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         else
             DashManifest.bestAudio(audioStreams, video)
 
-        val container = containerFor(video, audio)
+        val container = DashManifest.containerFor(video, audio)
         val cmd = mutableListOf("ffmpeg")
         cmd.add("-user_agent"); cmd.add(USER_AGENT)
         cmd.add("-i"); cmd.add(video.getContent())

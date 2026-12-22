@@ -4,10 +4,9 @@
     controls="controls"
     playsinline="playsinline"
     poster="@{thumbnailUrl}"
+    preload="none"
   >
-    <noscript>
-      <source src="@{muxUrl}" />
-    </noscript>
+    <source src="@{muxUrl}" type="@{muxType}" />
   </video>
 
   <details class="video-settings">

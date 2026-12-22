@@ -104,6 +104,7 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         val muxAudio = opusAudio ?: selectedAudio
         val muxUrl = LinkUtility.buildUrl(baseUrl, "/api/mux")
         ctx.data<String>().put("muxUrl", "$muxUrl?id=${ctx.pathParam("id")}&v=${muxVideo.getItag()}${if (muxAudio != null) "&a=${muxAudio.getItag()}" else ""}")
+        ctx.data<String>().put("muxType", "video/${DashManifest.containerFor(muxVideo, muxAudio)}")
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only
          * returns combined streams for low resolutions, so fall back to the video
