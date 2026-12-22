@@ -2,6 +2,25 @@
 
 Guidelines for AI assistants (and humans) making changes in this repository.
 
+## Branch naming
+
+Branch names must follow the format:
+
+```
+classifier/summary
+```
+
+Rules:
+
+- The classifier must be one of `bugfix`, `feature`, or `refactor`.
+- The summary is a two-word overview of what is going to be done in the branch, with the two words joined by a hyphen.
+
+Example:
+
+```
+feature/mux-fallback
+```
+
 ## Commit trailer for AI-assisted work
 
 Every commit that an AI model assisted must carry a trailer naming the model and its quantization:
