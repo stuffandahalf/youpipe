@@ -22,6 +22,11 @@ public object RoutingUtil {
 		return LinkUtility.buildUrl(baseUrl, path)
 	}
 
+	public fun isFragment(ctx: RoutingContext): Boolean {
+		return ctx.request().getHeader("HX-Request") != null
+			&& ctx.request().getHeader("HX-History-Restore-Request") == null
+	}
+
 	/* apply the browser URL update (HX-Push-Url / HX-Redirect / HX-Replace-Url) requested via
 	   RouteChangeOptions; falls back to no URL push for requests that didn't ask for one */
 	public fun updateUrl(ctx: RoutingContext) {

@@ -68,7 +68,7 @@ class MainVerticle : VerticleBase() {
 			ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(ctx.data<String>()["basePath"]))
 
 			/* add template utilities */
-			ctx.data<Boolean>().put("isFragment", ctx.request().getHeader("HX-Request") != null)
+			ctx.data<Boolean>().put("isFragment", RoutingUtil.isFragment(ctx))
 			ctx.data<String>().put("templateRoot", templateDir)
 			ctx.data<TemplateUtility>().put("templateUtility", TemplateUtility)
 			ctx.data<LinkUtility>().put("linkUtility", LinkUtility)
