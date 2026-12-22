@@ -265,18 +265,18 @@ button:hover, .button:hover {
   border-radius: var(--radius);
 }
 
-.quality-picker {
+.video-settings {
   margin-top: var(--space-2);
   background-color: var(--card-bg);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-2);
 }
 
-.quality-picker summary {
+.video-settings summary {
   cursor: pointer;
 }
 
-.quality-picker form {
+.video-settings form {
   display: flex;
   gap: var(--space-2);
   align-items: center;

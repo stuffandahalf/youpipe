@@ -4,10 +4,13 @@
     controls="controls"
     playsinline="playsinline"
     poster="@{thumbnailUrl}"
-  ></video>
+    preload="none"
+  >
+    <source src="@{muxUrl}" type="@{muxType}" />
+  </video>
 
-  <details class="quality-picker">
-    <summary>@{templateUtility.icon("settings", "")} Quality</summary>
+  <details class="video-settings">
+    <summary>@{templateUtility.icon("settings", "")} Settings</summary>
     <form action="@{basePath}" method="get" target="_SELF">
       <label>
         <span>Resolution</span>
@@ -20,6 +23,21 @@
               @end{}
             >
               @{stream.getLabel()}
+            </option>
+          @end{}
+        </select>
+      </label>
+      <label>
+        <span>Audio language</span>
+        <select name="audio">
+          @foreach{audio : audioList}
+            <option
+              value="@{audio.getItag()}"
+              @if{audio.getItag().equals(selectedAudioItag)}
+                selected="selected"
+              @end{}
+            >
+              @{audio.getLabel()}
             </option>
           @end{}
         </select>

@@ -38,6 +38,12 @@ public object DashManifest {
         MediaFormat.v3GPP to listOf(MediaFormat.M4A)
     )
 
+    public fun containerFor(video: VideoStream, audio: AudioStream?): String {
+        val webmVideo = video.getCodec()?.lowercase() in listOf("vp9", "vp8")
+        val webmAudio = audio == null || audio.getCodec()?.lowercase() in listOf("opus", "vorbis")
+        return if (webmVideo && webmAudio) "webm" else "mp4"
+    }
+
 	/* Encode a googlevideo URL into a single, query-safe path segment. The app's base
 	 * URL (the path the app is mounted under when behind a reverse proxy) is prepended
 	 * so the manifest works whether the app is served directly or under a preset path. */

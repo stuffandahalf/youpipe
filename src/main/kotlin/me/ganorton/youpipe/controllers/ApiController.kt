@@ -10,21 +10,29 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLi
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
 import me.ganorton.youpipe.utilities.LinkUtility
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.Arrays
 import java.util.Base64
 
 /*
  * Machine endpoints for hybrid playback.
  *
- * /api/manifest?id=<videoId>&v=<itag>  a DASH manifest pairing a video-only track
- *   with the best matching audio-only track, which Shaka merges in the browser.
+ * /api/manifest?id=<videoId>&v=<itag>&a=<audioItag>  a DASH manifest pairing a
+ *   video-only track with a matching audio-only track, which Shaka merges in the
+ *   browser. The audio track defaults to the best match for the video container but
+ *   can be pinned to a specific track (e.g. a dubbing language) with &a=.
  * /api/stream?u=<base64 googlevideo url>  relays range requests to googlevideo.com;
  *   a browser cannot fetch those segments cross-origin, so every BaseURL in the
- *   manifest points here instead.
+ *   manifest points here instead. Responses are streamed through rather than
+ *   buffered so a slow or large upstream answer cannot stall the player.
+ * /api/mux?id=<videoId>&v=<itag>&a=<audioItag>  no-JS fallback: ffmpeg merges the
+ *   video-only and audio-only tracks into one non-seekable stream on stdout, which
+ *   is piped to the browser as a plain <video src>.
  *
  * There is no page at /api itself: handle() just answers 404. The real work lives in
  * the supportHandlers, which BasePage mounts under the base path.
@@ -35,9 +43,12 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         .connectTimeout(Duration.ofSeconds(10))
         .build()
 
+    private val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
     public override val supportHandlers: Map<String, (RoutingContext) -> Unit> = mapOf(
         "manifest" to ::handleManifest,
-        "stream" to ::handleStream
+        "stream" to ::handleStream,
+        "mux" to ::handleMux
     )
 
     /* /api has no template of its own, so anything hitting the root is a bad path. */
@@ -69,7 +80,14 @@ public class ApiController(basePath: String) : BasePage(basePath) {
 
             val requestedItag = ctx.queryParam("v").getOrNull(0)?.toIntOrNull()
             val video = videos.find { it.getItag() == requestedItag } ?: videos[0]
-            val audio = DashManifest.bestAudio(extractor.getAudioStreams(), video)
+
+            val audioStreams = extractor.getAudioStreams()
+            val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
+            val audio = if (requestedAudioItag != null)
+                audioStreams.find { it.getItag() == requestedAudioItag }
+                    ?: DashManifest.bestAudio(audioStreams, video)
+            else
+                DashManifest.bestAudio(audioStreams, video)
 
             ctx.response().putHeader("Content-Type", "application/dash+xml")
             ctx.response().end(DashManifest.build(extractor, video, audio, LinkUtility.baseUrl(ctx.request())))
@@ -93,24 +111,141 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             return
         }
 
+        val builder = HttpRequest.newBuilder(URI(url))
+            .timeout(Duration.ofSeconds(20))
+            .header("User-Agent", USER_AGENT)
+
+        val range = ctx.request().getHeader("Range")
+        if (range != null) builder.header("Range", range)
+
+        /* Claim the response before handing it to the pump thread: BasePage only lets a
+         * support handler fall through to the renderers when the response is neither
+         * ended nor chunked, and an unclaimed stream gets 404'd by the static handler. */
+        ctx.response().setChunked(true)
+
+        /* Run the (blocking) upstream fetch on a daemon thread so the Vert.x event loop is
+         * never held hostage by a slow googlevideo answer, and stream the body straight
+         * through instead of buffering it: Shaka asks for segment ranges, and a large or
+         * full-body response buffered with ofByteArray used to stall (and time out into a
+         * 502) right at the segment the player needed next - the freeze that was
+         * reproducible per video because it depends on that video's own stream. */
+        val worker = Thread {
+            try {
+                val res = proxyClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream())
+                ctx.response().setStatusCode(res.statusCode())
+                ctx.response().putHeader("Access-Control-Allow-Origin", "*")
+                res.headers().firstValue("Content-Type").ifPresent { ct -> ctx.response().putHeader("Content-Type", ct) }
+                res.headers().firstValue("Content-Range").ifPresent { cr -> ctx.response().putHeader("Content-Range", cr) }
+                res.headers().firstValue("Content-Length").ifPresent { cl -> ctx.response().putHeader("Content-Length", cl) }
+                res.headers().firstValue("Accept-Ranges").ifPresent { ar -> ctx.response().putHeader("Accept-Ranges", ar) }
+                pump(res.body(), ctx)
+            } catch (e: Exception) {
+                System.err.println("proxy fetch failed: ${e}")
+                if (!ctx.response().ended()) ctx.response().setStatusCode(502).end(e.toString())
+            }
+        }
+        worker.isDaemon = true
+        worker.start()
+    }
+
+    /* No-JS playback: merge the selected video-only and audio-only tracks into a single
+     * non-seekable stream with ffmpeg and pipe it to the browser. No Content-Length or
+     * Accept-Ranges is sent, so the <video> element plays the live pipe with seeking
+     * disabled - exactly the fallback when JavaScript cannot drive Shaka. */
+    private fun handleMux(ctx: RoutingContext) {
+        val id = ctx.queryParam("id").getOrNull(0) ?: ""
+        val videoItag = ctx.queryParam("v").getOrNull(0)?.toIntOrNull()
+        if (id.isEmpty() || videoItag == null) {
+            ctx.response().setStatusCode(400).end("missing id or v")
+            return
+        }
+
+        val linkHandler = YoutubeStreamLinkHandlerFactory.getInstance().fromId(id)
+        val extractor = ytService.getStreamExtractor(linkHandler)
+        extractor.fetchPage()
+
+        val videos = extractor.getVideoOnlyStreams().plus(extractor.getVideoStreams())
+        val video = videos.find { it.getItag() == videoItag } ?: videos.firstOrNull()
+        if (video == null) {
+            ctx.response().setStatusCode(404).end("no matching video stream")
+            return
+        }
+
+        val audioStreams = extractor.getAudioStreams()
+        val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
+        val audio = if (requestedAudioItag != null)
+            audioStreams.find { it.getItag() == requestedAudioItag }
+                ?: DashManifest.bestAudio(audioStreams, video)
+        else
+            DashManifest.bestAudio(audioStreams, video)
+
+        val container = DashManifest.containerFor(video, audio)
+        val cmd = mutableListOf("ffmpeg")
+        cmd.add("-user_agent"); cmd.add(USER_AGENT)
+        cmd.add("-i"); cmd.add(video.getContent())
+        if (audio != null) {
+            cmd.add("-user_agent"); cmd.add(USER_AGENT)
+            cmd.add("-i"); cmd.add(audio.getContent())
+        }
+        cmd.add("-map"); cmd.add("0:v:0")
+        if (audio != null) { cmd.add("-map"); cmd.add("1:a:0") }
+        cmd.add("-c"); cmd.add("copy")
+        cmd.add("-f"); cmd.add(container)
+        if (container == "mp4") {
+            /* MP4 written to a pipe needs a fragmented moov; WebM streams natively. */
+            cmd.add("-movflags"); cmd.add("frag_keyframe+empty_moov")
+        }
+        cmd.add("-")
+
+        ctx.response().putHeader("Content-Type", if (container == "webm") "video/webm" else "video/mp4")
+        ctx.response().setChunked(true)
+
+        val worker = Thread {
+            val process = try {
+                ProcessBuilder(cmd)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT)
+                    .start()
+            } catch (e: Exception) {
+                System.err.println("ffmpeg failed to start: $e")
+                if (!ctx.response().ended()) ctx.response().setStatusCode(502).end("ffmpeg unavailable")
+                null
+            }
+            if (process != null) {
+                try {
+                    pump(process.inputStream, ctx)
+                } catch (e: Exception) {
+                    System.err.println("mux failed: $e")
+                } finally {
+                    process.destroy()
+                    if (!ctx.response().ended()) ctx.response().end()
+                }
+            }
+        }
+        worker.isDaemon = true
+        worker.start()
+    }
+
+    /* Copy a source stream into the HTTP response with backpressure so a slow client
+     * never makes the server buffer the whole media file in heap. Ends the response
+     * when the source is exhausted or the client disconnects. */
+    private fun pump(input: InputStream, ctx: RoutingContext) {
+        val buffer = ByteArray(64 * 1024)
         try {
-            val builder = HttpRequest.newBuilder(URI(url))
-                .timeout(Duration.ofSeconds(20))
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
-
-            val range = ctx.request().getHeader("Range")
-            if (range != null) builder.header("Range", range)
-
-            val res = proxyClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofByteArray())
-
-            ctx.response().setStatusCode(res.statusCode())
-            ctx.response().putHeader("Access-Control-Allow-Origin", "*")
-            res.headers().firstValue("Content-Type").ifPresent { ct -> ctx.response().putHeader("Content-Type", ct) }
-            res.headers().firstValue("Content-Range").ifPresent { cr -> ctx.response().putHeader("Content-Range", cr) }
-            ctx.response().end(Buffer.buffer(res.body()))
+            while (!ctx.response().closed()) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                /* backpressure, but bail out if the client disconnects mid-wait */
+                while (ctx.response().writeQueueFull() && !ctx.response().closed()) Thread.sleep(50)
+                if (ctx.response().closed()) break
+                ctx.response().write(Buffer.buffer(Arrays.copyOf(buffer, read)))
+            }
         } catch (e: Exception) {
-            System.err.println("proxy fetch failed: ${e}")
-            ctx.response().setStatusCode(502).end(e.toString())
+            System.err.println("pump interrupted: $e")
+        } finally {
+            input.close()
+        }
+        if (!ctx.response().closed() && !ctx.response().ended()) {
+            ctx.response().end()
         }
     }
 }
