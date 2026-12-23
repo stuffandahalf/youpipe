@@ -1,4 +1,4 @@
-<div class="tab-container" hx-target="closest .tab-container" hx-swap="outerHTML show:no-scroll">
+<div class="tab-container" hx-target="closest .tab-container" hx-swap="outerHTML show:none">
   <nav class="tabs">
     @foreach{tab : tabList}
       <a class="tab@if{activeTab == tab.tabName} active@end{}" href="@{basePath}/@{tab.tabName}"@if{activeTab == tab.tabName} aria-current="true"@end{}>@{tab.tabName}</a>

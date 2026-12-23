@@ -47,3 +47,7 @@ Rules:
 - One trailer per commit; if several models contributed, list one line per model.
 - Commits with no AI assistance need no trailer.
 - When amending or rewriting history, keep the trailer on every affected commit.
+
+## No inline comments
+
+Do not add inline comments to code or templates; they add no value. Put any rationale or context in the commit message or pull request description instead.

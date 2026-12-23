@@ -39,4 +39,4 @@ function initPlayer() {
 }
 
 document.addEventListener("DOMContentLoaded", initPlayer);
-document.addEventListener("htmx:afterSwap", initPlayer);
+document.addEventListener("htmx:after:swap", initPlayer);

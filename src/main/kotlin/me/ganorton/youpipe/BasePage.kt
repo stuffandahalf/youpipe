@@ -167,7 +167,7 @@ public abstract class BasePage(public val basePath: String, public val templateB
 
 
 	protected fun isFragment(ctx: RoutingContext): Boolean {
-		return ctx.request().getHeader("HX-Request") != null
+		return RoutingUtil.isFragment(ctx)
 	}
 
 	public data class TabHandler(val tabName: String, val handler: (RoutingContext) -> Unit)

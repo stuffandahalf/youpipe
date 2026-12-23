@@ -7,11 +7,12 @@
     @end{}
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="htmx-config" content='{"implicitInheritance":true,"noSwap":[204,304,"4xx","5xx"]}' />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" />
 
     <link rel="stylesheet" href="@{linkUtility.buildUrl(baseUrl, "/youpipe.css")}" />
   </head>
-  <body hx-target="main" hx-swap="innerHTML show:no-scroll" hx-boost="true" hx-indicator=".htmx-indicator">
+  <body hx-target="main" hx-swap="innerHTML show:none" hx-boost="true" hx-indicator=".htmx-indicator">
     <nav class="site-nav">
       <div class="nav-section">
         <a href="@{linkUtility.buildUrl(baseUrl, "/")}">@{templateUtility.icon("home", "Home")}</a>
@@ -43,7 +44,7 @@
       </section>
     </footer>
 
-    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.8/dist/htmx.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@4.0.2/dist/htmx.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/shaka-player@4/dist/shaka-player.compiled.js"></script>
     <script src="@{linkUtility.buildUrl(baseUrl, "/player.js")}"></script>
   </body>
