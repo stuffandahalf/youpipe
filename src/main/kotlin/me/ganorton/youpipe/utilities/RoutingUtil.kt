@@ -27,6 +27,18 @@ public object RoutingUtil {
 			&& ctx.request().getHeader("HX-History-Restore-Request") == null
 	}
 
+	public fun shouldRetargetPageFragment(isFragment: Boolean, pageTemplate: String?, urlUpdateOptions: RouteChangeOptions?): Boolean =
+		isFragment && pageTemplate != null && urlUpdateOptions?.updateMethod != null
+
+	public fun retargetPageFragment(ctx: RoutingContext, isFragment: Boolean, pageTemplate: String?) {
+		val urlUpdateOptions = ctx.data<RouteChangeOptions>()["urlUpdateOptions"]
+		if (shouldRetargetPageFragment(isFragment, pageTemplate, urlUpdateOptions)) {
+			ctx.response()
+				.putHeader("HX-Retarget", "main")
+				.putHeader("HX-Reswap", "innerHTML show:none")
+		}
+	}
+
 	/* apply the browser URL update (HX-Push-Url / HX-Redirect / HX-Replace-Url) requested via
 	   RouteChangeOptions; falls back to no URL push for requests that didn't ask for one */
 	public fun updateUrl(ctx: RoutingContext) {
