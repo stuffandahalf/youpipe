@@ -138,6 +138,7 @@ class MainVerticle : VerticleBase() {
                     /* tab fragments render the full container so the nav reflects the active tab */
                     val template = if (!isFragment) rootTemplate else (pageTemplate ?: "common/tabs")
                     val content = templateLoader.load(template!!)
+                    RoutingUtil.retargetPageFragment(ctx, isFragment, pageTemplate)
                     ctx.end(content)
                 /*} catch (err: Throwable) {
                     System.err.println(err.toString())
