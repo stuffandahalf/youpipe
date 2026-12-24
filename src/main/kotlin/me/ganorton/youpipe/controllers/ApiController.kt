@@ -58,6 +58,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
     }
 
     private fun handleManifest(ctx: RoutingContext) {
+        ctx.response().putHeader("Cache-Control", "no-store")
         val id = ctx.queryParam("id").getOrNull(0) ?: ""
         if (id.isEmpty()) {
             ctx.response().setStatusCode(400).end("missing id")
@@ -111,6 +112,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             return
         }
 
+        ctx.response().putHeader("Cache-Control", "no-store")
         val builder = HttpRequest.newBuilder(URI(url))
             .timeout(Duration.ofSeconds(20))
             .header("User-Agent", USER_AGENT)
@@ -132,6 +134,9 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         val worker = Thread {
             try {
                 val res = proxyClient.send(builder.GET().build(), HttpResponse.BodyHandlers.ofInputStream())
+                if (res.statusCode() >= 400) {
+                    System.err.println("proxy upstream error status=${res.statusCode()} range=$range host=${URI(url).host}")
+                }
                 ctx.response().setStatusCode(res.statusCode())
                 ctx.response().putHeader("Access-Control-Allow-Origin", "*")
                 res.headers().firstValue("Content-Type").ifPresent { ct -> ctx.response().putHeader("Content-Type", ct) }
@@ -153,6 +158,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
      * Accept-Ranges is sent, so the <video> element plays the live pipe with seeking
      * disabled - exactly the fallback when JavaScript cannot drive Shaka. */
     private fun handleMux(ctx: RoutingContext) {
+        ctx.response().putHeader("Cache-Control", "no-store")
         val id = ctx.queryParam("id").getOrNull(0) ?: ""
         val videoItag = ctx.queryParam("v").getOrNull(0)?.toIntOrNull()
         if (id.isEmpty() || videoItag == null) {

@@ -43,7 +43,7 @@ class MainVerticle : VerticleBase() {
 		val bodyHandler = BodyHandler.create()
 		val templateLoaderFactory = TemplateLoaderFactory(vertx, templateDir)
 		val sessionHandler = SessionHandler.create(sessionStore)
-		val staticHandler = StaticHandler.create(staticDir)
+		val staticHandler = StaticHandler.create(staticDir).setCachingEnabled(false)
 
 		NewPipe.init(DownloaderImpl())
 
