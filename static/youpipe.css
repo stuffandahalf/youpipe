@@ -265,6 +265,10 @@ button:hover, .button:hover {
   border-radius: var(--radius);
 }
 
+.player-error {
+  margin-top: var(--space-2);
+}
+
 .video-settings {
   margin-top: var(--space-2);
   background-color: var(--card-bg);
