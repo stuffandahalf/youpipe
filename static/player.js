@@ -31,6 +31,46 @@ function logPlaybackEvent(videoEl, eventName, event) {
   console.log(eventName + ":", state);
 }
 
+const FORBIDDEN_PLAYBACK_MESSAGE = "YouTube refused the playback request (403). The server may be temporarily blocked by YouTube. Please try again later.";
+const INTERRUPTED_PLAYBACK_MESSAGE = "Playback was interrupted. YouTube may be temporarily blocking the server. Please try again later.";
+
+function showPlaybackError(container, message) {
+  const errorEl = container.querySelector("#player-error");
+  const messageEl = container.querySelector("#player-error-message");
+  if (!errorEl || !messageEl) return;
+  messageEl.textContent = message;
+  errorEl.hidden = false;
+}
+
+function clearPlaybackError(container) {
+  const errorEl = container.querySelector("#player-error");
+  if (errorEl) errorEl.hidden = true;
+}
+
+function isForbiddenShakaError(err) {
+  const detail = err && err.detail;
+  if (!detail) return false;
+  const status = detail.httpResponseCode || (detail.data && detail.data[1]);
+  return Number(status) === 403;
+}
+
+function handleForbiddenPlayback(container, videoEl, shakaPlayer) {
+  if (player !== shakaPlayer) return;
+  player = null;
+  videoEl.pause();
+  shakaPlayer.destroy();
+  showPlaybackError(container, FORBIDDEN_PLAYBACK_MESSAGE);
+}
+
+function useNativeFallback(container, videoEl, fallback) {
+  videoEl.addEventListener("error", function () {
+    console.error("Video error:", videoEl.error, playbackState(videoEl));
+    videoEl.pause();
+    showPlaybackError(container, INTERRUPTED_PLAYBACK_MESSAGE);
+  });
+  if (fallback) videoEl.src = fallback;
+}
+
 function rebuildVideoElement(videoEl) {
   const cleanVideoEl = videoEl.cloneNode(false);
   cleanVideoEl.removeAttribute("src");
@@ -54,9 +94,18 @@ function initPlayer() {
   }
 
   videoEl = rebuildVideoElement(videoEl);
+  clearPlaybackError(container);
+
+  const retryEl = container.querySelector("#player-retry");
+  if (retryEl) {
+    retryEl.onclick = function () {
+      clearPlaybackError(container);
+      initPlayer();
+    };
+  }
 
   if (!window.shaka || !shaka.Player.isBrowserSupported() || !manifest) {
-    if (fallback) videoEl.src = fallback;
+    useNativeFallback(container, videoEl, fallback);
     return;
   }
 
@@ -75,13 +124,16 @@ function initPlayer() {
   player = shakaPlayer;
 
   shakaPlayer.addEventListener("error", function (err) {
-    const detail = err.detail || {};
+    const detail = (err && err.detail) || {};
     console.error("Shaka error:", {
       code: detail.code,
       category: detail.category,
       severity: detail.severity,
       data: detail.data
     }, err, playbackState(videoEl));
+    if (isForbiddenShakaError(err)) {
+      handleForbiddenPlayback(container, videoEl, shakaPlayer);
+    }
   });
 
   ["loading", "loaded", "unloading", "streaming", "buffering", "onstatechange"].forEach(function (eventName) {
@@ -103,6 +155,9 @@ function initPlayer() {
       httpResponseCode: event.httpResponseCode,
       aborted: event.aborted
     }, playbackState(videoEl));
+    if (Number(event.httpResponseCode) === 403) {
+      handleForbiddenPlayback(container, videoEl, shakaPlayer);
+    }
   });
 
   console.log("Shaka loading manifest:", manifest);
@@ -110,11 +165,15 @@ function initPlayer() {
     console.log("Shaka loaded manifest:", manifest);
   }).catch(function (err) {
     console.error("Failed to load manifest:", err, playbackState(videoEl));
+    if (isForbiddenShakaError(err)) {
+      handleForbiddenPlayback(container, videoEl, shakaPlayer);
+      return;
+    }
     if (player !== shakaPlayer) return;
     player = null;
     shakaPlayer.destroy();
     videoEl = rebuildVideoElement(videoEl);
-    if (fallback) videoEl.src = fallback;
+    useNativeFallback(container, videoEl, fallback);
   });
 }
 
