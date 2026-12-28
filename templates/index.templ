@@ -12,7 +12,7 @@
 
     <link rel="stylesheet" href="@{linkUtility.buildUrl(baseUrl, "/youpipe.css")}" />
   </head>
-  <body hx-target="main" hx-swap="innerHTML show:none" hx-boost="true" hx-indicator=".htmx-indicator">
+  <body hx-target="main" hx-swap="innerHTML scroll:top" hx-boost="true" hx-indicator=".htmx-indicator">
     <nav class="site-nav">
       <div class="nav-section">
         <a href="@{linkUtility.buildUrl(baseUrl, "/")}">@{templateUtility.icon("home", "Home")}</a>

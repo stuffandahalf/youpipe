@@ -11,6 +11,7 @@ import org.schabi.newpipe.extractor.stream.StreamExtractor
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
 import me.ganorton.youpipe.utilities.LinkUtility
+import me.ganorton.youpipe.utilities.RoutingUtil
 
 public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) {
 	public override val defaultTab = "related"
@@ -35,6 +36,10 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
     }
 
     public override fun handle(ctx: RoutingContext) {
+        val source = ctx.request().getHeader("HX-Source") ?: ""
+        if (source.contains("playback-quality-form")) {
+            ctx.data<Boolean>().put(RoutingUtil.PRESERVE_SCROLL_KEY, true)
+        }
         val extractor = ctx.data<StreamExtractor>()["extractor"]
 
         /* YouTube serves high-quality video as separate video-only and audio-only

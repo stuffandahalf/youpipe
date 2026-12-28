@@ -79,7 +79,7 @@ public abstract class BasePage(public val basePath: String, public val templateB
 		for ((supportName, supportHandler) in this.supportHandlers) {
 			router.route("${this.basePath}/$supportName").handler { ctx ->
 				/* Don't need to push url for support endpoints */
-				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null))
+				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null, preserveScroll = true))
 
 				try {
 					setup(ctx)
