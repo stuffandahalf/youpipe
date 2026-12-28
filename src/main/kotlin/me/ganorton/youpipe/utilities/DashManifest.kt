@@ -109,16 +109,39 @@ public object DashManifest {
         return audioStreams.filter { it.getFormat() in preferred }
     }
 
+    public fun audioTrackKey(stream: AudioStream): String =
+        stream.getAudioTrackId()?.takeIf { it.isNotBlank() }
+            ?: stream.getAudioLocale()?.toString()
+            ?: stream.getItag().toString()
+
     /* Pick the audio track whose container matches the chosen video so Shaka can
      * mux them cleanly (webm video -> opus/weba audio, mp4 video -> m4a audio). */
     public fun bestAudio(
         audioStreams: List<AudioStream>,
         video: VideoStream,
         requestedAudioItag: Int? = null
+    ): AudioStream? = selectAudio(audioStreams, video, requestedAudioItag?.toString())
+
+    public fun bestAudioTrack(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudio: String
+    ): AudioStream? = selectAudio(audioStreams, video, requestedAudio)
+
+    private fun selectAudio(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudio: String?
     ): AudioStream? {
         val compatible = compatibleAudio(audioStreams, video)
-        if (requestedAudioItag != null) {
-            compatible.find { it.getItag() == requestedAudioItag }?.let { return it }
+        if (requestedAudio != null) {
+            val requestedItag = requestedAudio.toIntOrNull()
+            val matches = if (requestedItag != null) {
+                compatible.filter { it.getItag() == requestedItag }
+            } else {
+                compatible.filter { audioTrackKey(it) == requestedAudio }
+            }
+            matches.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }?.let { return it }
         }
 
         return compatible.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }

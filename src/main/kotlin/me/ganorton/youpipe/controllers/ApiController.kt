@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /*
  * Machine endpoints for hybrid playback.
  *
- * /api/manifest?id=<videoId>&v=<itag>&a=<audioItag>  a DASH manifest pairing a
+ * /api/manifest?id=<videoId>&v=<itag>&a=<audioItag-or-track>  a DASH manifest pairing a
  *   video-only track with a matching audio-only track, which Shaka merges in the
  *   browser. The audio track defaults to the best match for the video container but
  *   can be pinned to a specific track (e.g. a dubbing language) with &a=.
@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  *   a browser cannot fetch those segments cross-origin, so every BaseURL in the
  *   manifest points here instead. Responses are streamed through rather than
  *   buffered so a slow or large upstream answer cannot stall the player.
- * /api/mux?id=<videoId>&v=<itag>&a=<audioItag>  no-JS fallback: ffmpeg merges the
+ * /api/mux?id=<videoId>&v=<itag>&a=<audioItag-or-track>  no-JS fallback: ffmpeg merges the
  *   video-only and audio-only tracks into a temporary media file, which is returned
  *   with a known content length as a plain <video src>.
  *
@@ -88,8 +88,10 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             val video = videos.find { it.getItag() == requestedItag } ?: videos[0]
 
             val audioStreams = extractor.getAudioStreams()
-            val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
-            val audio = DashManifest.bestAudio(audioStreams, video, requestedAudioItag)
+            val requestedAudio = ctx.queryParam("a").getOrNull(0)
+            val audio = requestedAudio?.let {
+                DashManifest.bestAudioTrack(audioStreams, video, it)
+            } ?: DashManifest.bestAudio(audioStreams, video)
 
             ctx.response().putHeader("Content-Type", "application/dash+xml")
             ctx.response().end(DashManifest.build(extractor, video, audio, LinkUtility.baseUrl(ctx.request())))
@@ -176,8 +178,10 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             requestedVideo, extractor.getVideoOnlyStreams(), extractor.getVideoStreams())
 
         val audioStreams = extractor.getAudioStreams()
-        val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
-        val audio = DashManifest.bestAudio(audioStreams, video, requestedAudioItag)
+        val requestedAudio = ctx.queryParam("a").getOrNull(0)
+        val audio = requestedAudio?.let {
+            DashManifest.bestAudioTrack(audioStreams, video, it)
+        } ?: DashManifest.bestAudio(audioStreams, video)
 
         val container = DashManifest.containerFor(video, audio)
         val cmd = mutableListOf("ffmpeg")
