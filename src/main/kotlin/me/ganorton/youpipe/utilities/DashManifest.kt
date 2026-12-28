@@ -91,18 +91,37 @@ public object DashManifest {
         return if (index < 0) -1 else index
     }
 
+    public fun nativeMuxVideo(
+        requested: VideoStream,
+        videoOnly: List<VideoStream>,
+        combined: List<VideoStream>
+    ): VideoStream {
+        if (requested.getFormat() == MediaFormat.MPEG_4) return requested
+        val mp4Videos = bestPerResolution(videoOnly.filter { it.getFormat() == MediaFormat.MPEG_4 })
+        return mp4Videos.find { it.getResolution() == requested.getResolution() }
+            ?: mp4Videos.firstOrNull()
+            ?: bestPerResolution(combined.filter { it.getFormat() == MediaFormat.MPEG_4 }).firstOrNull()
+            ?: requested
+    }
+
+    public fun compatibleAudio(audioStreams: List<AudioStream>, video: VideoStream): List<AudioStream> {
+        val preferred = AUDIO_FOR_VIDEO[video.getFormat()] ?: listOf(MediaFormat.M4A)
+        return audioStreams.filter { it.getFormat() in preferred }
+    }
+
     /* Pick the audio track whose container matches the chosen video so Shaka can
      * mux them cleanly (webm video -> opus/weba audio, mp4 video -> m4a audio). */
-    public fun bestAudio(audioStreams: List<AudioStream>, video: VideoStream): AudioStream? {
-        if (audioStreams.isEmpty()) {
-            return null
+    public fun bestAudio(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudioItag: Int? = null
+    ): AudioStream? {
+        val compatible = compatibleAudio(audioStreams, video)
+        if (requestedAudioItag != null) {
+            compatible.find { it.getItag() == requestedAudioItag }?.let { return it }
         }
 
-        val preferred = AUDIO_FOR_VIDEO[video.getFormat()] ?: listOf(MediaFormat.M4A)
-        val matches = audioStreams.filter { it.getFormat() in preferred }
-        val pool = if (matches.isNotEmpty()) matches else audioStreams
-
-        return pool.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
+        return compatible.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
     }
 
     public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?, baseUrl: String): String {

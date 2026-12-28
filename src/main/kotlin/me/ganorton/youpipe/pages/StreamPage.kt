@@ -67,7 +67,7 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         /* Audio tracks: YouTube serves each language track at several bitrates, so
          * collapse them to one entry per track (highest bitrate) for the dropdown. */
         val audioStreams = extractor.getAudioStreams()
-        val audioList = audioStreams
+        val audioList = DashManifest.compatibleAudio(audioStreams, video)
             .groupBy { it.getAudioTrackId() ?: it.getAudioLocale()?.toString() ?: "unknown" }
             .values
             .map { it.maxByOrNull { st -> maxOf(st.getBitrate(), st.getAverageBitrate()) }!! }
@@ -80,11 +80,7 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         ctx.data<List<AudioOption>>().put("audioList", audioList)
 
         val requestedAudioItag = ctx.queryParam("audio").getOrNull(0)?.toIntOrNull()
-        val selectedAudio = if (requestedAudioItag != null)
-            audioStreams.find { it.getItag() == requestedAudioItag }
-                ?: (DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull())
-        else
-            DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull()
+        val selectedAudio = DashManifest.bestAudio(audioStreams, video, requestedAudioItag)
         ctx.data<Int>().put("selectedAudioItag", selectedAudio?.getItag() ?: 0)
 
         val audioSuffix = if (selectedAudio != null) "&a=${selectedAudio.getItag()}" else ""
@@ -92,26 +88,21 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         val manifestUrl = LinkUtility.buildUrl(baseUrl, "/api/manifest")
         ctx.data<String>().put("manifestUrl", "$manifestUrl?id=${ctx.pathParam("id")}&v=${video.getItag()}$audioSuffix")
 
-        /* no-JS fallback: ffmpeg merges a VP9 video + Opus audio into a streamable WebM
-         * that a plain <video> can play without MSE (fragmented MP4 cannot). Fall back
-         * to the Shaka selection when no WebM pair exists. */
-        val webmVideos = DashManifest.bestPerResolution(
-            videoOnly.filter { it.getCodec()?.lowercase() in listOf("vp9", "vp8") })
-        val muxVideo = webmVideos.firstOrNull() ?: video
-        val opusAudio = extractor.getAudioStreams()
-            .filter { it.getCodec()?.lowercase() in listOf("opus", "vorbis") }
-            .maxByOrNull { it.getBitrate() ?: 0 }
-        val muxAudio = opusAudio ?: selectedAudio
+        val muxVideo = DashManifest.nativeMuxVideo(
+            video, videoOnly, extractor.getVideoStreams())
+        val muxAudio = DashManifest.bestAudio(
+            extractor.getAudioStreams(), muxVideo, selectedAudio?.getItag())
         val muxUrl = LinkUtility.buildUrl(baseUrl, "/api/mux")
         ctx.data<String>().put("muxUrl", "$muxUrl?id=${ctx.pathParam("id")}&v=${muxVideo.getItag()}${if (muxAudio != null) "&a=${muxAudio.getItag()}" else ""}")
         ctx.data<String>().put("muxType", "video/${DashManifest.containerFor(muxVideo, muxAudio)}")
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only
-         * returns combined streams for low resolutions, so fall back to the video
-         * track itself when none exist. */
+         * returns combined streams for low resolutions; use the mux when no combined
+         * stream exists so the native fallback retains audio. */
         val combined = extractor.getVideoStreams()
-        val fallbackStream = combined.find { it.getResolution() == video.getResolution() } ?: combined.firstOrNull() ?: video
-        ctx.data<String>().put("fallbackUrl", fallbackStream.getContent())
+        val fallbackStream = combined.find { it.getResolution() == video.getResolution() } ?: combined.firstOrNull()
+        val fallbackUrl = fallbackStream?.getContent() ?: muxUrl
+        ctx.data<String>().put("fallbackUrl", fallbackUrl)
         ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
 
         println("SELECTED STREAM = $selectedStream")
