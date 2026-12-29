@@ -10,19 +10,23 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLi
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
 import me.ganorton.youpipe.utilities.LinkUtility
+import java.io.FileInputStream
 import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Duration
 import java.util.Arrays
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 /*
  * Machine endpoints for hybrid playback.
  *
- * /api/manifest?id=<videoId>&v=<itag>&a=<audioItag>  a DASH manifest pairing a
+ * /api/manifest?id=<videoId>&v=<itag>&a=<audioItag-or-track>  a DASH manifest pairing a
  *   video-only track with a matching audio-only track, which Shaka merges in the
  *   browser. The audio track defaults to the best match for the video container but
  *   can be pinned to a specific track (e.g. a dubbing language) with &a=.
@@ -30,9 +34,9 @@ import java.util.Base64
  *   a browser cannot fetch those segments cross-origin, so every BaseURL in the
  *   manifest points here instead. Responses are streamed through rather than
  *   buffered so a slow or large upstream answer cannot stall the player.
- * /api/mux?id=<videoId>&v=<itag>&a=<audioItag>  no-JS fallback: ffmpeg merges the
- *   video-only and audio-only tracks into one non-seekable stream on stdout, which
- *   is piped to the browser as a plain <video src>.
+ * /api/mux?id=<videoId>&v=<itag>&a=<audioItag-or-track>  no-JS fallback: ffmpeg merges the
+ *   video-only and audio-only tracks into a temporary media file, which is returned
+ *   with a known content length as a plain <video src>.
  *
  * There is no page at /api itself: handle() just answers 404. The real work lives in
  * the supportHandlers, which BasePage mounts under the base path.
@@ -41,6 +45,7 @@ public class ApiController(basePath: String) : BasePage(basePath) {
     private val ytService = YoutubeService(0)
     private val proxyClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
+        .followRedirects(HttpClient.Redirect.NORMAL)
         .build()
 
     private val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
@@ -83,12 +88,10 @@ public class ApiController(basePath: String) : BasePage(basePath) {
             val video = videos.find { it.getItag() == requestedItag } ?: videos[0]
 
             val audioStreams = extractor.getAudioStreams()
-            val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
-            val audio = if (requestedAudioItag != null)
-                audioStreams.find { it.getItag() == requestedAudioItag }
-                    ?: DashManifest.bestAudio(audioStreams, video)
-            else
-                DashManifest.bestAudio(audioStreams, video)
+            val requestedAudio = ctx.queryParam("a").getOrNull(0)
+            val audio = requestedAudio?.let {
+                DashManifest.bestAudioTrack(audioStreams, video, it)
+            } ?: DashManifest.bestAudio(audioStreams, video)
 
             ctx.response().putHeader("Content-Type", "application/dash+xml")
             ctx.response().end(DashManifest.build(extractor, video, audio, LinkUtility.baseUrl(ctx.request())))
@@ -141,7 +144,6 @@ public class ApiController(basePath: String) : BasePage(basePath) {
                 ctx.response().putHeader("Access-Control-Allow-Origin", "*")
                 res.headers().firstValue("Content-Type").ifPresent { ct -> ctx.response().putHeader("Content-Type", ct) }
                 res.headers().firstValue("Content-Range").ifPresent { cr -> ctx.response().putHeader("Content-Range", cr) }
-                res.headers().firstValue("Content-Length").ifPresent { cl -> ctx.response().putHeader("Content-Length", cl) }
                 res.headers().firstValue("Accept-Ranges").ifPresent { ar -> ctx.response().putHeader("Accept-Ranges", ar) }
                 pump(res.body(), ctx)
             } catch (e: Exception) {
@@ -153,10 +155,6 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         worker.start()
     }
 
-    /* No-JS playback: merge the selected video-only and audio-only tracks into a single
-     * non-seekable stream with ffmpeg and pipe it to the browser. No Content-Length or
-     * Accept-Ranges is sent, so the <video> element plays the live pipe with seeking
-     * disabled - exactly the fallback when JavaScript cannot drive Shaka. */
     private fun handleMux(ctx: RoutingContext) {
         ctx.response().putHeader("Cache-Control", "no-store")
         val id = ctx.queryParam("id").getOrNull(0) ?: ""
@@ -171,19 +169,19 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         extractor.fetchPage()
 
         val videos = extractor.getVideoOnlyStreams().plus(extractor.getVideoStreams())
-        val video = videos.find { it.getItag() == videoItag } ?: videos.firstOrNull()
-        if (video == null) {
+        val requestedVideo = videos.find { it.getItag() == videoItag } ?: videos.firstOrNull()
+        if (requestedVideo == null) {
             ctx.response().setStatusCode(404).end("no matching video stream")
             return
         }
+        val video = DashManifest.nativeMuxVideo(
+            requestedVideo, extractor.getVideoOnlyStreams(), extractor.getVideoStreams())
 
         val audioStreams = extractor.getAudioStreams()
-        val requestedAudioItag = ctx.queryParam("a").getOrNull(0)?.toIntOrNull()
-        val audio = if (requestedAudioItag != null)
-            audioStreams.find { it.getItag() == requestedAudioItag }
-                ?: DashManifest.bestAudio(audioStreams, video)
-        else
-            DashManifest.bestAudio(audioStreams, video)
+        val requestedAudio = ctx.queryParam("a").getOrNull(0)
+        val audio = requestedAudio?.let {
+            DashManifest.bestAudioTrack(audioStreams, video, it)
+        } ?: DashManifest.bestAudio(audioStreams, video)
 
         val container = DashManifest.containerFor(video, audio)
         val cmd = mutableListOf("ffmpeg")
@@ -198,33 +196,59 @@ public class ApiController(basePath: String) : BasePage(basePath) {
         cmd.add("-c"); cmd.add("copy")
         cmd.add("-f"); cmd.add(container)
         if (container == "mp4") {
-            /* MP4 written to a pipe needs a fragmented moov; WebM streams natively. */
             cmd.add("-movflags"); cmd.add("frag_keyframe+empty_moov")
         }
-        cmd.add("-")
+        cmd.add("-y")
 
-        ctx.response().putHeader("Content-Type", if (container == "webm") "video/webm" else "video/mp4")
-        ctx.response().setChunked(true)
+        ctx.data<Boolean>().put("asyncResponse", true)
 
         val worker = Thread {
-            val process = try {
-                ProcessBuilder(cmd)
+            var process: Process? = null
+            var output: Path? = null
+            try {
+                val muxOutput = Files.createTempFile("youpipe-mux-", ".$container")
+                output = muxOutput
+                cmd.add(muxOutput.toString())
+                val runningProcess = ProcessBuilder(cmd)
                     .redirectError(ProcessBuilder.Redirect.INHERIT)
                     .start()
-            } catch (e: Exception) {
-                System.err.println("ffmpeg failed to start: $e")
-                if (!ctx.response().ended()) ctx.response().setStatusCode(502).end("ffmpeg unavailable")
-                null
-            }
-            if (process != null) {
-                try {
-                    pump(process.inputStream, ctx)
-                } catch (e: Exception) {
-                    System.err.println("mux failed: $e")
-                } finally {
-                    process.destroy()
-                    if (!ctx.response().ended()) ctx.response().end()
+                process = runningProcess
+                while (runningProcess.isAlive) {
+                    if (ctx.response().closed()) {
+                        System.err.println("mux client disconnected during ffmpeg")
+                        runningProcess.destroy()
+                        return@Thread
+                    }
+                    runningProcess.waitFor(100, TimeUnit.MILLISECONDS)
                 }
+                if (ctx.response().closed()) return@Thread
+                val exitCode = runningProcess.waitFor()
+                if (exitCode != 0) {
+                    System.err.println("ffmpeg mux exited with status $exitCode")
+                    if (!ctx.response().closed() && !ctx.response().ended()) {
+                        ctx.response().setStatusCode(502).end("ffmpeg mux failed")
+                    }
+                    return@Thread
+                }
+                val length = Files.size(muxOutput)
+                if (length <= 0) {
+                    System.err.println("ffmpeg mux produced an empty file")
+                    if (!ctx.response().closed() && !ctx.response().ended()) {
+                        ctx.response().setStatusCode(502).end("empty mux response")
+                    }
+                    return@Thread
+                }
+                ctx.response().putHeader("Content-Type", if (container == "webm") "video/webm" else "video/mp4")
+                ctx.response().putHeader("Content-Length", length.toString())
+                FileInputStream(muxOutput.toFile()).use { input -> pump(input, ctx) }
+            } catch (e: Exception) {
+                if (!ctx.response().closed()) {
+                    System.err.println("mux failed: $e")
+                    if (!ctx.response().ended()) ctx.response().setStatusCode(502).end("ffmpeg mux failed")
+                }
+            } finally {
+                process?.destroy()
+                output?.toFile()?.delete()
             }
         }
         worker.isDaemon = true
@@ -246,7 +270,9 @@ public class ApiController(basePath: String) : BasePage(basePath) {
                 ctx.response().write(Buffer.buffer(Arrays.copyOf(buffer, read)))
             }
         } catch (e: Exception) {
-            System.err.println("pump interrupted: $e")
+            if (!ctx.response().closed()) {
+                System.err.println("pump failed: $e")
+            }
         } finally {
             input.close()
         }

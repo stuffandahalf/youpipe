@@ -6,6 +6,7 @@ package me.ganorton.youpipe.utilities
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.services.youtube.ItagItem
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import org.schabi.newpipe.extractor.stream.VideoStream
@@ -91,18 +92,62 @@ public object DashManifest {
         return if (index < 0) -1 else index
     }
 
+    public fun nativeMuxVideo(
+        requested: VideoStream,
+        videoOnly: List<VideoStream>,
+        combined: List<VideoStream>
+    ): VideoStream {
+        if (requested.getFormat() == MediaFormat.MPEG_4) return requested
+        val mp4Videos = bestPerResolution(videoOnly.filter { it.getFormat() == MediaFormat.MPEG_4 })
+        return mp4Videos.find { it.getResolution() == requested.getResolution() }
+            ?: mp4Videos.firstOrNull()
+            ?: bestPerResolution(combined.filter { it.getFormat() == MediaFormat.MPEG_4 }).firstOrNull()
+            ?: requested
+    }
+
+    public fun compatibleAudio(audioStreams: List<AudioStream>, video: VideoStream): List<AudioStream> {
+        val preferred = AUDIO_FOR_VIDEO[video.getFormat()] ?: listOf(MediaFormat.M4A)
+        return audioStreams.filter { it.getFormat() in preferred }
+    }
+
+    public fun audioTrackKey(stream: AudioStream): String =
+        stream.getAudioTrackId()?.takeIf { it.isNotBlank() }
+            ?: stream.getAudioLocale()?.toString()
+            ?: stream.getItag().toString()
+
     /* Pick the audio track whose container matches the chosen video so Shaka can
      * mux them cleanly (webm video -> opus/weba audio, mp4 video -> m4a audio). */
-    public fun bestAudio(audioStreams: List<AudioStream>, video: VideoStream): AudioStream? {
-        if (audioStreams.isEmpty()) {
-            return null
+    public fun bestAudio(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudioItag: Int? = null
+    ): AudioStream? = selectAudio(audioStreams, video, requestedAudioItag?.toString())
+
+    public fun bestAudioTrack(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudio: String
+    ): AudioStream? = selectAudio(audioStreams, video, requestedAudio)
+
+    private fun selectAudio(
+        audioStreams: List<AudioStream>,
+        video: VideoStream,
+        requestedAudio: String?
+    ): AudioStream? {
+        val compatible = compatibleAudio(audioStreams, video)
+        if (requestedAudio != null) {
+            val requestedItag = requestedAudio.toIntOrNull()
+            val matches = if (requestedItag != null) {
+                compatible.filter { it.getItag() == requestedItag }
+            } else {
+                compatible.filter { audioTrackKey(it) == requestedAudio }
+            }
+            matches.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }?.let { return it }
         }
 
-        val preferred = AUDIO_FOR_VIDEO[video.getFormat()] ?: listOf(MediaFormat.M4A)
-        val matches = audioStreams.filter { it.getFormat() in preferred }
-        val pool = if (matches.isNotEmpty()) matches else audioStreams
-
-        return pool.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
+        val defaultPool = compatible.filter { it.getAudioTrackType() == AudioTrackType.ORIGINAL }
+        return (if (defaultPool.isNotEmpty()) defaultPool else compatible)
+            .maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
     }
 
     public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?, baseUrl: String): String {

@@ -7,11 +7,14 @@ import io.vertx.ext.web.RoutingContext
 import org.schabi.newpipe.extractor.ListExtractor
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory
+import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.utilities.DashManifest
 import me.ganorton.youpipe.utilities.LinkUtility
 import me.ganorton.youpipe.utilities.RoutingUtil
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) {
 	public override val defaultTab = "related"
@@ -72,51 +75,50 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         /* Audio tracks: YouTube serves each language track at several bitrates, so
          * collapse them to one entry per track (highest bitrate) for the dropdown. */
         val audioStreams = extractor.getAudioStreams()
-        val audioList = audioStreams
+        val audioList = DashManifest.compatibleAudio(audioStreams, video)
             .groupBy { it.getAudioTrackId() ?: it.getAudioLocale()?.toString() ?: "unknown" }
             .values
             .map { it.maxByOrNull { st -> maxOf(st.getBitrate(), st.getAverageBitrate()) }!! }
             .map {
                 AudioOption(
                     it.getItag(),
+                    DashManifest.audioTrackKey(it),
                     it.getAudioLocale()?.getDisplayName() ?: it.getAudioTrackId() ?: "Unknown",
                     it.getAudioTrackType()?.name ?: "")
             }
         ctx.data<List<AudioOption>>().put("audioList", audioList)
 
-        val requestedAudioItag = ctx.queryParam("audio").getOrNull(0)?.toIntOrNull()
-        val selectedAudio = if (requestedAudioItag != null)
-            audioStreams.find { it.getItag() == requestedAudioItag }
-                ?: (DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull())
-        else
-            DashManifest.bestAudio(audioStreams, video) ?: audioStreams.firstOrNull()
+        val requestedAudio = ctx.queryParam("audio").getOrNull(0)
+        val selectedAudio = requestedAudio?.let {
+            DashManifest.bestAudioTrack(audioStreams, video, it)
+        } ?: DashManifest.bestAudio(audioStreams, video)
+        val selectedAudioSelection = selectedAudio?.let { DashManifest.audioTrackKey(it) } ?: ""
         ctx.data<Int>().put("selectedAudioItag", selectedAudio?.getItag() ?: 0)
+        ctx.data<String>().put("selectedAudioSelection", selectedAudioSelection)
 
-        val audioSuffix = if (selectedAudio != null) "&a=${selectedAudio.getItag()}" else ""
+        val audioSuffix = audioQuery(selectedAudio)
 
         val manifestUrl = LinkUtility.buildUrl(baseUrl, "/api/manifest")
         ctx.data<String>().put("manifestUrl", "$manifestUrl?id=${ctx.pathParam("id")}&v=${video.getItag()}$audioSuffix")
 
-        /* no-JS fallback: ffmpeg merges a VP9 video + Opus audio into a streamable WebM
-         * that a plain <video> can play without MSE (fragmented MP4 cannot). Fall back
-         * to the Shaka selection when no WebM pair exists. */
-        val webmVideos = DashManifest.bestPerResolution(
-            videoOnly.filter { it.getCodec()?.lowercase() in listOf("vp9", "vp8") })
-        val muxVideo = webmVideos.firstOrNull() ?: video
-        val opusAudio = extractor.getAudioStreams()
-            .filter { it.getCodec()?.lowercase() in listOf("opus", "vorbis") }
-            .maxByOrNull { it.getBitrate() ?: 0 }
-        val muxAudio = opusAudio ?: selectedAudio
-        val muxUrl = LinkUtility.buildUrl(baseUrl, "/api/mux")
-        ctx.data<String>().put("muxUrl", "$muxUrl?id=${ctx.pathParam("id")}&v=${muxVideo.getItag()}${if (muxAudio != null) "&a=${muxAudio.getItag()}" else ""}")
+        val muxVideo = DashManifest.nativeMuxVideo(
+            video, videoOnly, extractor.getVideoStreams())
+        val muxAudio = selectedAudio?.let {
+            DashManifest.bestAudioTrack(
+                extractor.getAudioStreams(), muxVideo, DashManifest.audioTrackKey(it))
+        } ?: DashManifest.bestAudio(extractor.getAudioStreams(), muxVideo)
+        val muxUrl = LinkUtility.buildUrl(baseUrl, "/api/mux") +
+            "?id=${ctx.pathParam("id")}&v=${muxVideo.getItag()}${audioQuery(muxAudio)}"
+        ctx.data<String>().put("muxUrl", muxUrl)
         ctx.data<String>().put("muxType", "video/${DashManifest.containerFor(muxVideo, muxAudio)}")
 
         /* direct progressive URL for browsers that cannot run Shaka. YouTube only
-         * returns combined streams for low resolutions, so fall back to the video
-         * track itself when none exist. */
+         * returns combined streams for low resolutions; use the mux when no combined
+         * stream exists so the native fallback retains audio. */
         val combined = extractor.getVideoStreams()
-        val fallbackStream = combined.find { it.getResolution() == video.getResolution() } ?: combined.firstOrNull() ?: video
-        ctx.data<String>().put("fallbackUrl", fallbackStream.getContent())
+        val fallbackStream = combined.find { it.getResolution() == video.getResolution() } ?: combined.firstOrNull()
+        val fallbackUrl = fallbackStream?.getContent() ?: muxUrl
+        ctx.data<String>().put("fallbackUrl", fallbackUrl)
         ctx.data<String>().put("thumbnailUrl", extractor.getThumbnails().sortedBy { it.getEstimatedResolutionLevel() }.getOrNull(0)?.getUrl() ?: "")
 
         println("SELECTED STREAM = $selectedStream")
@@ -149,13 +151,23 @@ public class StreamPage(basePath: String) : BasePage("$basePath/:id", basePath) 
         ctx.data<String?>().put("externalUrl", extractor?.getUrl())
     }
 
+    private fun audioQuery(stream: AudioStream?): String =
+        stream?.let {
+            "&a=${URLEncoder.encode(DashManifest.audioTrackKey(it), StandardCharsets.UTF_8)}"
+        } ?: ""
+
     public data class StreamOption(val itag: Int, val quality: String, val format: String) {
         /* "1080p60 (mp4)" — the container is only shown when we know it */
         public val label: String get() = if (format.isEmpty()) quality else "$quality ($format)"
     }
 
     /* One entry per audio track/language; the type (e.g. DUBBED) is shown when known. */
-    public data class AudioOption(val itag: Int, val language: String, val type: String) {
+    public data class AudioOption(
+        val itag: Int,
+        val selection: String,
+        val language: String,
+        val type: String
+    ) {
         public val label: String get() = if (type.isEmpty()) language else "$language ($type)"
     }
 }

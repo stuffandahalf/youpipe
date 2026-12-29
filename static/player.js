@@ -5,6 +5,8 @@
  * fails to load. */
 
 let player = null;
+let playerVideo = null;
+let playerManifest = null;
 
 function playbackState(videoEl) {
   const buffered = [];
@@ -54,26 +56,67 @@ function isForbiddenShakaError(err) {
   return Number(status) === 403;
 }
 
+function destroyShakaPlayer(shakaPlayer) {
+  if (player === shakaPlayer) {
+    player = null;
+    playerVideo = null;
+    playerManifest = null;
+  }
+  const destruction = shakaPlayer.destroy();
+  if (destruction && destruction.catch) {
+    destruction.catch(function (err) {
+      console.error("Failed to destroy Shaka player:", err);
+    });
+  }
+}
+
 function handleForbiddenPlayback(container, videoEl, shakaPlayer) {
   if (player !== shakaPlayer) return;
-  player = null;
   videoEl.pause();
-  shakaPlayer.destroy();
+  destroyShakaPlayer(shakaPlayer);
   showPlaybackError(container, FORBIDDEN_PLAYBACK_MESSAGE);
 }
 
+function handlePlaybackFailure(container, videoEl, shakaPlayer, fallback) {
+  if (player !== shakaPlayer) return;
+  destroyShakaPlayer(shakaPlayer);
+  const cleanVideoEl = rebuildVideoElement(videoEl);
+  useNativeFallback(container, cleanVideoEl, fallback);
+}
+
 function useNativeFallback(container, videoEl, fallback) {
-  videoEl.addEventListener("error", function () {
+  videoEl.preload = "metadata";
+  const mux = container.dataset.muxUrl;
+  let attemptedMux = !fallback || fallback === mux;
+
+  function onError() {
+    if (mux && !attemptedMux) {
+      attemptedMux = true;
+      videoEl.src = mux;
+      videoEl.load();
+      return;
+    }
+    videoEl.removeEventListener("error", onError);
     console.error("Video error:", videoEl.error, playbackState(videoEl));
     videoEl.pause();
     showPlaybackError(container, INTERRUPTED_PLAYBACK_MESSAGE);
-  });
-  if (fallback) videoEl.src = fallback;
+  }
+
+  videoEl.addEventListener("error", onError);
+  const source = fallback || mux;
+  if (source) {
+    videoEl.src = source;
+    videoEl.load();
+  } else {
+    videoEl.removeEventListener("error", onError);
+    showPlaybackError(container, INTERRUPTED_PLAYBACK_MESSAGE);
+  }
 }
 
 function rebuildVideoElement(videoEl) {
   const cleanVideoEl = videoEl.cloneNode(false);
   cleanVideoEl.removeAttribute("src");
+  cleanVideoEl.preload = "metadata";
   videoEl.pause();
   videoEl.replaceWith(cleanVideoEl);
   return cleanVideoEl;
@@ -81,17 +124,21 @@ function rebuildVideoElement(videoEl) {
 
 function initPlayer() {
   const container = document.getElementById("player-container");
-  if (!container) return;
+  if (!container) {
+    if (player) destroyShakaPlayer(player);
+    return;
+  }
 
   let videoEl = document.getElementById("player");
   const manifest = container.dataset.manifest;
   const fallback = container.dataset.fallback;
-  if (!videoEl) return;
-
-  if (player) {
-    player.destroy();
-    player = null;
+  if (!videoEl) {
+    if (player) destroyShakaPlayer(player);
+    return;
   }
+
+  if (player && playerVideo === videoEl && playerManifest === manifest) return;
+  if (player) destroyShakaPlayer(player);
 
   videoEl = rebuildVideoElement(videoEl);
   clearPlaybackError(container);
@@ -104,7 +151,8 @@ function initPlayer() {
     };
   }
 
-  if (!window.shaka || !shaka.Player.isBrowserSupported() || !manifest) {
+  const hasMse = Boolean(window.MediaSource || window.ManagedMediaSource);
+  if (!window.shaka || !shaka.Player.isBrowserSupported() || !hasMse || !manifest) {
     useNativeFallback(container, videoEl, fallback);
     return;
   }
@@ -120,8 +168,10 @@ function initPlayer() {
   });
 
   shaka.polyfill.installAll();
-  const shakaPlayer = new shaka.Player(videoEl);
+  const shakaPlayer = new shaka.Player();
   player = shakaPlayer;
+  playerVideo = videoEl;
+  playerManifest = manifest;
 
   shakaPlayer.addEventListener("error", function (err) {
     const detail = (err && err.detail) || {};
@@ -133,6 +183,8 @@ function initPlayer() {
     }, err, playbackState(videoEl));
     if (isForbiddenShakaError(err)) {
       handleForbiddenPlayback(container, videoEl, shakaPlayer);
+    } else if (detail.severity === 2) {
+      handlePlaybackFailure(container, videoEl, shakaPlayer, fallback);
     }
   });
 
@@ -160,20 +212,21 @@ function initPlayer() {
     }
   });
 
-  console.log("Shaka loading manifest:", manifest);
-  shakaPlayer.load(manifest).then(function () {
+  shakaPlayer.attach(videoEl).then(function () {
+    if (player !== shakaPlayer) return null;
+    console.log("Shaka loading manifest:", manifest);
+    return shakaPlayer.load(manifest);
+  }).then(function () {
+    if (player !== shakaPlayer) return;
     console.log("Shaka loaded manifest:", manifest);
   }).catch(function (err) {
+    if (player !== shakaPlayer) return;
     console.error("Failed to load manifest:", err, playbackState(videoEl));
     if (isForbiddenShakaError(err)) {
       handleForbiddenPlayback(container, videoEl, shakaPlayer);
       return;
     }
-    if (player !== shakaPlayer) return;
-    player = null;
-    shakaPlayer.destroy();
-    videoEl = rebuildVideoElement(videoEl);
-    useNativeFallback(container, videoEl, fallback);
+    handlePlaybackFailure(container, videoEl, shakaPlayer, fallback);
   });
 }
 
