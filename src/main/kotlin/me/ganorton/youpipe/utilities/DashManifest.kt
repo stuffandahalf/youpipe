@@ -6,6 +6,7 @@ package me.ganorton.youpipe.utilities
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.services.youtube.ItagItem
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import org.schabi.newpipe.extractor.stream.VideoStream
@@ -144,7 +145,9 @@ public object DashManifest {
             matches.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }?.let { return it }
         }
 
-        return compatible.maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
+        val defaultPool = compatible.filter { it.getAudioTrackType() == AudioTrackType.ORIGINAL }
+        return (if (defaultPool.isNotEmpty()) defaultPool else compatible)
+            .maxByOrNull { maxOf(it.getBitrate(), it.getAverageBitrate()) }
     }
 
     public fun build(extractor: StreamExtractor, videoStream: VideoStream, audioStream: AudioStream?, baseUrl: String): String {

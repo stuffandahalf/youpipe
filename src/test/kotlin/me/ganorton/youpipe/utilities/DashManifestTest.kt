@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.schabi.newpipe.extractor.services.youtube.ItagItem
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 class DashManifestTest {
@@ -20,7 +21,12 @@ class DashManifestTest {
             .build()
     }
 
-    private fun audio(itag: Int, trackId: String = "en", bitrate: Int = 128_000): AudioStream {
+    private fun audio(
+        itag: Int,
+        trackId: String = "en",
+        bitrate: Int = 128_000,
+        trackType: AudioTrackType? = null
+    ): AudioStream {
         val itagItem = ItagItem.getItag(itag)
         return AudioStream.Builder()
             .setId(itag.toString())
@@ -29,6 +35,7 @@ class DashManifestTest {
             .setItagItem(itagItem)
             .setAverageBitrate(bitrate)
             .setAudioTrackId(trackId)
+            .setAudioTrackType(trackType)
             .build()
     }
 
@@ -50,6 +57,28 @@ class DashManifestTest {
         val selected = DashManifest.bestAudio(listOf(opus, aac), video(137), 140)
 
         assertEquals(aac.getItag(), selected?.getItag())
+    }
+
+    @Test
+    fun defaultAudioPrefersOriginalTrack() {
+        val dub = audio(140, "es.1", 512_000, AudioTrackType.DUBBED)
+        val originalLow = audio(140, "en.4", 128_000, AudioTrackType.ORIGINAL)
+        val originalHigh = audio(140, "en.4", 256_000, AudioTrackType.ORIGINAL)
+
+        val selected = DashManifest.bestAudio(listOf(dub, originalLow, originalHigh), video(137))
+
+        assertEquals("en.4", selected?.getAudioTrackId())
+        assertEquals(256_000, selected?.getAverageBitrate())
+    }
+
+    @Test
+    fun explicitDubSelectionIsPreserved() {
+        val dub = audio(140, "es.1", 256_000, AudioTrackType.DUBBED)
+        val original = audio(140, "en.4", 128_000, AudioTrackType.ORIGINAL)
+
+        val selected = DashManifest.bestAudioTrack(listOf(original, dub), video(137), "es.1")
+
+        assertEquals("es.1", selected?.getAudioTrackId())
     }
 
     @Test
