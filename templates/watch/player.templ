@@ -33,13 +33,14 @@
           @end{}
         </select>
       </label>
+      @if{audioList.size() > 1}
       <label>
         <span>Audio language</span>
         <select name="audio">
           @foreach{audio : audioList}
             <option
-              value="@{audio.getItag()}"
-              @if{audio.getItag().equals(selectedAudioItag)}
+              value="@{audio.getSelection()}"
+              @if{audio.getSelection().equals(selectedAudioSelection)}
                 selected="selected"
               @end{}
             >
@@ -48,6 +49,7 @@
           @end{}
         </select>
       </label>
+      @end{}
       <button type="submit">Set</button>
     </form>
   </details>
