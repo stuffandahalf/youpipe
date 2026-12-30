@@ -129,6 +129,9 @@ public abstract class BasePage(public val basePath: String, public val templateB
 	/* utility handler for managing pagination context */
 	protected fun paginationHandler(ctx: RoutingContext, metadata: Map<String, Any>?, buildExtractor: (ctx: RoutingContext) -> ListExtractor<InfoItem>?) {
 		val pageNum = (ctx.queryParams()["page"] ?: "0").toInt()
+		if (pageNum > 0) {
+			ctx.data<Boolean>().put(RoutingUtil.PRESERVE_SCROLL_KEY, true)
+		}
 		ctx.data<Int>().put("pageNum", pageNum)
 
 		val session = ctx.session()
