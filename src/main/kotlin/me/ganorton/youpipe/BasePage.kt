@@ -79,7 +79,7 @@ public abstract class BasePage(public val basePath: String, public val templateB
 		for ((supportName, supportHandler) in this.supportHandlers) {
 			router.route("${this.basePath}/$supportName").handler { ctx ->
 				/* Don't need to push url for support endpoints */
-				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null))
+				ctx.data<RouteChangeOptions>().put("urlUpdateOptions", RouteChangeOptions(null, null, preserveScroll = true))
 
 				try {
 					setup(ctx)
@@ -129,6 +129,9 @@ public abstract class BasePage(public val basePath: String, public val templateB
 	/* utility handler for managing pagination context */
 	protected fun paginationHandler(ctx: RoutingContext, metadata: Map<String, Any>?, buildExtractor: (ctx: RoutingContext) -> ListExtractor<InfoItem>?) {
 		val pageNum = (ctx.queryParams()["page"] ?: "0").toInt()
+		if (pageNum > 0) {
+			ctx.data<Boolean>().put(RoutingUtil.PRESERVE_SCROLL_KEY, true)
+		}
 		ctx.data<Int>().put("pageNum", pageNum)
 
 		val session = ctx.session()

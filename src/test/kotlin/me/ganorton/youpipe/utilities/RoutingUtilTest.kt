@@ -3,6 +3,7 @@
 
 package me.ganorton.youpipe.utilities
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -48,5 +49,28 @@ class RoutingUtilTest {
 	@Test
 	fun requiresRouteChangeOptions() {
 		assertFalse(RoutingUtil.shouldRetargetPageFragment(true, "watch", null))
+	}
+
+	@Test
+	fun pageFragmentsScrollToTopByDefault() {
+		assertEquals("innerHTML scroll:top", RoutingUtil.pageFragmentSwap(RouteChangeOptions()))
+		assertEquals("innerHTML scroll:top", RoutingUtil.pageFragmentSwap(null))
+	}
+
+	@Test
+	fun preservedPageFragmentsDoNotScroll() {
+		assertEquals("innerHTML show:none", RoutingUtil.pageFragmentSwap(RouteChangeOptions(preserveScroll = true)))
+	}
+
+	@Test
+	fun preservedComponentFragmentsAreIdentified() {
+		assertTrue(RoutingUtil.shouldPreserveComponentScroll(
+			true,
+			"subscriptions/status",
+			RouteChangeOptions(null, null, preserveScroll = true)))
+		assertFalse(RoutingUtil.shouldPreserveComponentScroll(
+			true,
+			"subscriptions/status",
+			RouteChangeOptions()))
 	}
 }

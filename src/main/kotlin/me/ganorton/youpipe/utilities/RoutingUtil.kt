@@ -8,9 +8,12 @@ import io.vertx.ext.web.RoutingContext
 /* browser URL update requested by a handler (e.g. HX-Push-Url / HX-Redirect) */
 public data class RouteChangeOptions(
 	var route: String? = null,
-	var updateMethod: String? = "HX-Push-Url")
+	var updateMethod: String? = "HX-Push-Url",
+	var preserveScroll: Boolean = false)
 
 public object RoutingUtil {
+	public const val PRESERVE_SCROLL_KEY: String = "preserveScroll"
+
 	/* redirect to an app route, prefixing it with the reverse-proxy base path when present */
 	public fun redirect(ctx: RoutingContext, path: String) {
 		ctx.redirect(buildUrl(ctx, path))
@@ -30,12 +33,23 @@ public object RoutingUtil {
 	public fun shouldRetargetPageFragment(isFragment: Boolean, pageTemplate: String?, urlUpdateOptions: RouteChangeOptions?): Boolean =
 		isFragment && pageTemplate != null && urlUpdateOptions?.updateMethod != null
 
+	public fun pageFragmentSwap(urlUpdateOptions: RouteChangeOptions?): String =
+		if (urlUpdateOptions?.preserveScroll == true) "innerHTML show:none" else "innerHTML scroll:top"
+
+	public fun shouldPreserveComponentScroll(isFragment: Boolean, pageTemplate: String?, urlUpdateOptions: RouteChangeOptions?): Boolean =
+		isFragment && pageTemplate != null && urlUpdateOptions?.preserveScroll == true
+
 	public fun retargetPageFragment(ctx: RoutingContext, isFragment: Boolean, pageTemplate: String?) {
 		val urlUpdateOptions = ctx.data<RouteChangeOptions>()["urlUpdateOptions"]
+		if (ctx.data<Boolean>()[PRESERVE_SCROLL_KEY] == true) {
+			urlUpdateOptions?.preserveScroll = true
+		}
 		if (shouldRetargetPageFragment(isFragment, pageTemplate, urlUpdateOptions)) {
 			ctx.response()
 				.putHeader("HX-Retarget", "main")
-				.putHeader("HX-Reswap", "innerHTML show:none")
+				.putHeader("HX-Reswap", pageFragmentSwap(urlUpdateOptions))
+		} else if (shouldPreserveComponentScroll(isFragment, pageTemplate, urlUpdateOptions)) {
+			ctx.response().putHeader("HX-Reswap", "outerHTML show:none")
 		}
 	}
 

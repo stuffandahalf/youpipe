@@ -17,7 +17,7 @@
 
   <details class="video-settings">
     <summary>@{templateUtility.icon("settings", "")} Settings</summary>
-    <form action="@{basePath}" method="get" target="_SELF">
+    <form id="playback-quality-form" action="@{basePath}" method="get" target="_SELF" hx-swap="innerHTML show:none">
       <label>
         <span>Resolution</span>
         <select name="stream">
