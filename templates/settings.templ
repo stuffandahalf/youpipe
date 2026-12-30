@@ -62,4 +62,24 @@
       <button type="submit">Update</button>
     </form>
   </section>
+
+  <section class="card">
+    <h2>Subscription Refresh</h2>
+    <form
+      action="@{linkUtility.buildUrl(baseUrl, "/settings/update")}"
+      method="POST"
+      target="_SELF"
+      hx-encoding="multipart/form-data"
+    >
+      <label>
+        <span>Refresh interval</span>
+        <select name="refreshInterval">
+          @foreach{interval : refreshIntervals}
+            <option value="@{interval}" @if{settings.refreshInterval == interval} selected="selected" @end{}>@{interval} minutes</option>
+          @end{}
+        </select>
+      </label>
+      <button type="submit">Update</button>
+    </form>
+  </section>
 </section>

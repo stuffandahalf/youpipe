@@ -12,6 +12,7 @@ import io.vertx.ext.web.handler.SessionHandler
 import io.vertx.ext.web.handler.StaticHandler
 import io.vertx.ext.web.sstore.SessionStore
 import org.schabi.newpipe.extractor.NewPipe
+import me.ganorton.youpipe.managers.SubscriptionRefreshManager
 import me.ganorton.youpipe.controllers.ApiController
 import me.ganorton.youpipe.pages.ChannelPage
 import me.ganorton.youpipe.pages.ErrorPage
@@ -27,6 +28,8 @@ import me.ganorton.youpipe.utilities.TemplateLoaderFactory
 import me.ganorton.youpipe.utilities.TemplateUtility
 
 class MainVerticle : VerticleBase() {
+	private val refreshManager = SubscriptionRefreshManager()
+
 	override fun start() : Future<*> {
 		val templateDir = "templates"
 		val templateExt = ".templ"
@@ -88,7 +91,7 @@ class MainVerticle : VerticleBase() {
 		val channelPage = ChannelPage("/channel").attachTo(router)
 		val playlistPage = PlaylistPage("/playlist").attachTo(router)
 		val searchPage = SearchPage("/search").attachTo(router)
-		val settingsPage = SettingsPage("/settings").attachTo(router)
+		val settingsPage = SettingsPage("/settings", this.refreshManager).attachTo(router)
 		val streamPage = StreamPage("/watch").attachTo(router)
 		val subscriptionsPage = SubscriptionsPage("/subscriptions", subscriptionFile).attachTo(router)
 		val errorPage = ErrorPage("/error").attachTo(router)
@@ -149,6 +152,8 @@ class MainVerticle : VerticleBase() {
 		/* fallback to static content if all else failed */
 		router.route("/*").handler(staticHandler)
 
+		this.refreshManager.start(vertx)
+
 		return server
 			.requestHandler(router)
 			.listen(8888)
@@ -156,5 +161,10 @@ class MainVerticle : VerticleBase() {
 				println("HTTP server started on port 8888")
             }
     }
+
+	override fun stop(): Future<*> {
+		this.refreshManager.stop()
+		return super.stop()
+	}
 
 }
