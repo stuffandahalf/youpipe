@@ -48,6 +48,11 @@ public object SubscriptionManager : DataManager<List<SubscriptionItem>, Subscrip
 	private var stallLastProcessed = 0
 	private var stalledChecks = 0
 
+	private var refreshTimerId: Long? = null
+	private var refreshTimerVertx: Vertx? = null
+	private var scheduledRefresh: (Vertx) -> Unit = { this.startRefresh(it) }
+	private var scheduledIntervalMillis: () -> Long = { SettingsManager.data.refreshInterval * 60_000L }
+
 	public override fun read(stream: InputStream): List<SubscriptionItem> =
 		ImportExportJsonHelper.readFrom(stream)
 
@@ -118,6 +123,61 @@ public object SubscriptionManager : DataManager<List<SubscriptionItem>, Subscrip
 		this.startStallMonitor()
 
 		return true
+	}
+
+	@Synchronized
+	public fun startScheduledRefresh(vertx: Vertx) {
+		this.startScheduledRefresh(
+			vertx,
+			refresh = { this.startRefresh(it) },
+			intervalMillis = { SettingsManager.data.refreshInterval * 60_000L })
+	}
+
+	@Synchronized
+	internal fun startScheduledRefresh(
+		vertx: Vertx,
+		refresh: (Vertx) -> Unit,
+		intervalMillis: () -> Long
+	) {
+		this.cancelScheduledRefresh()
+		this.refreshTimerVertx = vertx
+		this.scheduledRefresh = refresh
+		this.scheduledIntervalMillis = intervalMillis
+		this.scheduledRefresh(vertx)
+		this.scheduleRefresh(vertx)
+	}
+
+	@Synchronized
+	public fun rescheduleRefresh(vertx: Vertx) {
+		if (this.refreshTimerVertx == null) {
+			return
+		}
+		this.cancelScheduledRefresh()
+		this.refreshTimerVertx = vertx
+		this.scheduleRefresh(vertx)
+	}
+
+	@Synchronized
+	public fun stopScheduledRefresh() {
+		this.cancelScheduledRefresh()
+		this.refreshTimerVertx = null
+	}
+
+	private fun cancelScheduledRefresh() {
+		val timer = this.refreshTimerId
+		if (timer != null) {
+			this.refreshTimerVertx?.cancelTimer(timer)
+			this.refreshTimerId = null
+		}
+	}
+
+	private fun scheduleRefresh(vertx: Vertx) {
+		val delay = this.scheduledIntervalMillis()
+		require(delay > 0) { "Subscription refresh interval must be positive" }
+		val refresh = this.scheduledRefresh
+		this.refreshTimerId = vertx.setPeriodic(delay) {
+			refresh(vertx)
+		}
 	}
 
 	/* Checks progress every second; aborts a refresh whose counter has not advanced for maxStalledChecks checks */

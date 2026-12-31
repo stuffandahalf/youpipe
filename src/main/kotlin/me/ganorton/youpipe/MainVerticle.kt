@@ -12,6 +12,7 @@ import io.vertx.ext.web.handler.SessionHandler
 import io.vertx.ext.web.handler.StaticHandler
 import io.vertx.ext.web.sstore.SessionStore
 import org.schabi.newpipe.extractor.NewPipe
+import me.ganorton.youpipe.managers.SubscriptionManager
 import me.ganorton.youpipe.controllers.ApiController
 import me.ganorton.youpipe.pages.ChannelPage
 import me.ganorton.youpipe.pages.ErrorPage
@@ -149,6 +150,8 @@ class MainVerticle : VerticleBase() {
 		/* fallback to static content if all else failed */
 		router.route("/*").handler(staticHandler)
 
+		SubscriptionManager.startScheduledRefresh(vertx)
+
 		return server
 			.requestHandler(router)
 			.listen(8888)
@@ -156,5 +159,10 @@ class MainVerticle : VerticleBase() {
 				println("HTTP server started on port 8888")
             }
     }
+
+	override fun stop(): Future<*> {
+		SubscriptionManager.stopScheduledRefresh()
+		return super.stop()
+	}
 
 }
