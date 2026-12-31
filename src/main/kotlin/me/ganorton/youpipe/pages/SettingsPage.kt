@@ -7,13 +7,9 @@ import io.vertx.ext.web.RoutingContext
 import me.ganorton.youpipe.BasePage
 import me.ganorton.youpipe.managers.SettingsManager
 import me.ganorton.youpipe.managers.SubscriptionManager
-import me.ganorton.youpipe.managers.SubscriptionRefreshManager
 import me.ganorton.youpipe.utilities.RoutingUtil
 
-public class SettingsPage(
-	basePath: String,
-	private val refreshManager: SubscriptionRefreshManager = SubscriptionRefreshManager()
-) : BasePage(basePath) {
+public class SettingsPage(basePath: String) : BasePage(basePath) {
 	public override val supportHandlers = mapOf("update" to ::handleUpdate)
 
 	public override fun handle(ctx: RoutingContext) {
@@ -43,7 +39,7 @@ public class SettingsPage(
 		SettingsManager.updateData(SettingsManager.ImportStrategy.OVERWRITE, newSettings)
 
 		if (newInterval != currentSettings.refreshInterval) {
-			this.refreshManager.reschedule(ctx.vertx())
+			SubscriptionManager.rescheduleRefresh(ctx.vertx())
 		}
 		RoutingUtil.redirect(ctx, this.basePath)
 	}
